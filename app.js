@@ -1,0 +1,384 @@
+// Train under the bridge: counts down to the next London Overground train
+// passing the point on the line nearest to you, using TfL's open API.
+{
+const API = 'https://api.tfl.gov.uk';
+const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
+const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
+const MAX_LINE_DIST = 600;   // metres: further than this and we warn
+const REFRESH_MS = 20000;
+
+const $ = id => document.getElementById(id);
+let cosLat = Math.cos(51.58 * Math.PI / 180);
+let here = null, spot = null, trains = [], lastFetch = 0, timer = null, buzzed = new Set();
+
+// ---------- geometry (local flat-earth metres) ----------
+const xy = (lat, lon) => [lon * Math.PI / 180 * 6371000 * cosLat, lat * Math.PI / 180 * 6371000];
+
+function buildPath(coords) {           // coords: [[lon,lat],...]
+  const pts = coords.map(([lon, lat]) => xy(lat, lon));
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, cum };
+}
+
+function project(path, p) {            // -> {dist, chain}
+  let best = { dist: Infinity, chain: 0 };
+  const { pts, cum } = path;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    let t = L2 ? ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy));
+    if (d < best.dist) best = { dist: d, chain: cum[i - 1] + t * Math.sqrt(L2) };
+  }
+  return best;
+}
+
+// ---------- TfL data ----------
+async function get(url) {
+  const r = await fetch(API + url);
+  if (!r.ok) throw new Error('TfL ' + r.status);
+  return r.json();
+}
+
+function cached(key, maxAgeMs) {
+  try { const v = JSON.parse(localStorage.getItem(key)); if (v && Date.now() - v.t < maxAgeMs) return v.d; } catch {}
+  return null;
+}
+function store(key, d) { try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d })); } catch {} }
+
+async function nearbyLines(lat, lon) {
+  const r = await get(`/StopPoint?lat=${lat}&lon=${lon}&stopTypes=NaptanRailStation&radius=2500&modes=overground`);
+  const ids = new Set();
+  for (const sp of r.stopPoints || [])
+    for (const g of sp.lineModeGroups || [])
+      if (g.modeName === 'overground') g.lineIdentifier.forEach(id => ids.add(id));
+  return [...ids];
+}
+
+async function lineData(id) {
+  const key = 'seq:' + id;
+  let raw = cached(key, 7 * 864e5);
+  if (!raw) {
+    const r = await get(`/Line/${id}/Route/Sequence/outbound`);
+    raw = {
+      name: (r.lineName || id),
+      lineStrings: r.lineStrings || [],
+      seqs: (r.stopPointSequences || []).map(s => s.stopPoint.map(p => p.id || p.stationId)),
+      stations: Object.fromEntries((r.stopPointSequences || []).flatMap(s => s.stopPoint)
+        .concat(r.stations || []).map(p => [p.id || p.stationId, { name: (p.name || '').replace(/ Rail Station$/, ''), lat: p.lat, lon: p.lon }]))
+    };
+    store(key, raw);
+  }
+  const paths = raw.lineStrings.flatMap(s => { try { return JSON.parse(s); } catch { return []; } })
+    .filter(c => c.length > 1).map(buildPath);
+  // No track shape from TfL: fall back to straight lines between stations.
+  if (!paths.length) for (const seq of raw.seqs) {
+    const c = seq.map(id => raw.stations[id]).filter(s => s && s.lat != null).map(s => [s.lon, s.lat]);
+    if (c.length > 1) paths.push(buildPath(c));
+  }
+  return { id, ...raw, paths };
+}
+
+// Work out the bridge point and the stations either side of it.
+function findSpot(lines, p) {
+  let best = null;
+  for (const L of lines) for (const path of L.paths) {
+    const pr = project(path, p);
+    if (!best || pr.dist < best.dist) best = { ...pr, L, path };
+  }
+  if (!best) return null;
+  const { L, path, chain } = best;
+  const chainOf = {};
+  for (const [id, s] of Object.entries(L.stations)) {
+    if (s.lat == null) continue;
+    const pr = project(path, xy(s.lat, s.lon));
+    if (pr.dist < 300) chainOf[id] = pr.chain;
+  }
+  const on = Object.keys(chainOf).sort((a, b) => chainOf[a] - chainOf[b]);
+  const A = [...on].reverse().find(id => chainOf[id] <= chain);
+  const B = on.find(id => chainOf[id] > chain);
+  return { L, path, chain, dist: best.dist, chainOf, A, B };
+}
+
+// +1 if a train at station S bound for D moves towards higher chainage, -1 lower, 0 unknown.
+function heading(spot, S, D) {
+  const { L, chainOf } = spot;
+  for (const seq of L.seqs) {
+    const i = seq.indexOf(S), j = seq.indexOf(D);
+    if (i < 0 || j < 0) continue;
+    let from, to;
+    if (i !== j) { to = seq[j > i ? i + 1 : i - 1]; from = S; }
+    else { from = seq[i === 0 ? 1 : i - 1]; to = S; } // terminating at S
+    if (from in chainOf && to in chainOf && chainOf[from] !== chainOf[to]) return Math.sign(chainOf[to] - chainOf[from]);
+  }
+  return 0;
+}
+
+async function arrivals(stationId, lineId) {
+  let list = [];
+  try {
+    const r = await get(`/StopPoint/${stationId}/Arrivals`);
+    list = r.filter(a => a.lineId === lineId).map(a => ({
+      vid: a.vehicleId || '', dest: a.destinationNaptanId, destName: a.destinationName || a.towards || '',
+      t: Date.parse(a.expectedArrival)
+    }));
+  } catch {}
+  if (!list.length) {
+    try {
+      const r = await get(`/StopPoint/${stationId}/ArrivalDepartures?lineIds=${lineId}`);
+      list = r.map(a => ({
+        vid: '', dest: a.destinationNaptanId, destName: a.destinationName || '',
+        t: Date.parse(a.estimatedTimeOfArrival || a.scheduledTimeOfArrival || a.estimatedTimeOfDeparture || a.scheduledTimeOfDeparture)
+      }));
+    } catch {}
+  }
+  return list.filter(a => a.t && !isNaN(a.t));
+}
+
+async function refresh() {
+  if (!spot) return;
+  const { L, A, B, chain, chainOf } = spot;
+  const segLen = A && B ? chainOf[B] - chainOf[A] : 0;
+  const [aList, bList] = await Promise.all([A ? arrivals(A, L.id) : [], B ? arrivals(B, L.id) : []]);
+
+  // Learn run time between A and B from trains that appear at both.
+  let run = segLen ? segLen / 13 + 25 : 0, samples = [];
+  for (const a of aList) for (const b of bList) if (a.vid && a.vid === b.vid) {
+    const d = Math.abs(b.t - a.t) / 1000 - 30;
+    if (d > 20 && d < 600) samples.push(d);
+  }
+  if (samples.length) run = samples.reduce((x, y) => x + y) / samples.length;
+
+  const out = [];
+  const add = (list, S, needSign) => {
+    const gap = Math.abs(chainOf[S] - chain);
+    const secs = segLen ? run * gap / segLen : gap / 12 + 10;
+    for (const a of list) {
+      if (heading(spot, S, a.dest) !== needSign) continue;
+      out.push({ t: a.t - secs * 1000, destName: a.destName, from: L.stations[S === B ? A : B]?.name, at: S });
+    }
+  };
+  if (B) add(bList, B, +1);   // heading up the line, reaches bridge before B
+  if (A) add(aList, A, -1);   // heading down the line, reaches bridge before A
+  out.sort((x, y) => x.t - y.t);
+  trains = out;
+  lastFetch = Date.now();
+  $('upd').textContent = ' Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.';
+  render();
+}
+
+// ---------- display ----------
+const fmt = s => s < 60 ? `${Math.max(0, Math.round(s))}s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+function render() {
+  if (!spot) return;
+  const now = Date.now();
+  const upcoming = trains.filter(t => t.t > now - 15000);
+  const colour = COLOURS[spot.L.id] || '#ee7c0e';
+  document.documentElement.style.setProperty('--line', colour);
+  const hero = $('hero');
+  if (!upcoming.length) {
+    hero.hidden = false; hero.classList.remove('now');
+    $('lbl').textContent = 'Next train under the bridge';
+    $('count').textContent = '--';
+    $('dir').textContent = lastFetch ? 'No trains predicted right now' : 'Loading trains…';
+    $('sub').textContent = '';
+    $('list').innerHTML = '';
+    return;
+  }
+  const n = upcoming[0], secs = (n.t - now) / 1000;
+  hero.hidden = false;
+  const passing = secs < 8;
+  hero.classList.toggle('now', passing);
+  $('lbl').textContent = passing ? 'Look down!' : 'Next train under the bridge';
+  $('count').textContent = passing ? 'NOW' : fmt(secs);
+  $('dir').textContent = 'Towards ' + n.destName;
+  $('sub').textContent = n.from ? `Coming from the ${n.from} side` : '';
+  $('bar').style.width = Math.max(0, Math.min(100, 100 - secs / 3)) + '%';
+  if (secs < 20 && !buzzed.has(n.t) && navigator.vibrate) { buzzed.add(n.t); navigator.vibrate([200, 100, 200]); }
+  $('list').innerHTML = upcoming.slice(1, 7).map(t => `<li><b>${fmt((t.t - now) / 1000)}</b>
+    <div><div class="d">Towards ${esc(t.destName)}</div><div class="s">${t.from ? 'from the ' + esc(t.from) + ' side' : ''}</div></div>
+    <span class="dot" style="background:${colour}"></span></li>`).join('');
+}
+
+function showMsg(html, buttons = true) {
+  $('msg').hidden = false;
+  $('msg').innerHTML = `<p>${html}</p>` + (buttons ? '<div class="row"><button id="go">Try again</button><button class="ghost" id="demo">Try Walthamstow Central</button></div>' : '');
+  bindButtons();
+}
+
+// ---------- bridges from OpenStreetMap ----------
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
+async function osmBridges(lat, lon) {
+  const key = `br:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const hit = cached(key, 30 * 864e5);
+  if (hit) return hit;
+  const q = `[out:json][timeout:25];(way(around:2000,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
+            `way(around:2000,${lat},${lon})[highway][bridge][bridge!=no];);out geom;`;
+  let data = null;
+  for (const url of OVERPASS) {
+    try { const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) }); if (r.ok) { data = await r.json(); break; } } catch {}
+  }
+  if (!data) return null;
+  const rails = [], decks = [];
+  for (const w of data.elements || []) {
+    if (!w.geometry) continue;
+    const g = w.geometry.map(n => [n.lon, n.lat]);
+    if (w.tags?.railway === 'rail') rails.push(g); else decks.push({ g, tags: w.tags || {} });
+  }
+  // A bridge over the railway is where a bridge way crosses a railway way.
+  const found = [];
+  const cross = (a, b, c, d) => {
+    const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0];
+    if (!den) return null;
+    const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null;
+  };
+  for (const { g, tags } of decks) for (const rg of rails)
+    for (let i = 1; i < g.length; i++) for (let j = 1; j < rg.length; j++) {
+      const x = cross(g[i - 1], g[i], rg[j - 1], rg[j]);
+      if (!x) continue;
+      const foot = /footway|path|cycleway|pedestrian|steps/.test(tags.highway);
+      found.push({ lon: x[0], lat: x[1], name: tags.name || (foot ? 'Footbridge' : 'Road bridge'), named: !!tags.name, foot });
+    }
+  // One entry per bridge: pavements and carriageways often cross side by side.
+  const out = [];
+  for (const b of found.sort((a, b) => b.named - a.named)) {
+    const p = xy(b.lat, b.lon);
+    if (!out.some(o => { const q = xy(o.lat, o.lon); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 45; })) out.push(b);
+  }
+  store(key, out);
+  return out;
+}
+
+// ---------- where am I, which bridge ----------
+let lines = [], bridges = [], pick = 0, watchId = null, compass = null;
+const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+function measure(b) {
+  const p = xy(here.lat, here.lon), q = xy(b.lat, b.lon);
+  return { dist: Math.hypot(q[0] - p[0], q[1] - p[1]), bearing: (Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI + 360) % 360 };
+}
+
+function renderBridge() {
+  const b = bridges[pick];
+  if (!b || !here) return;
+  const { dist, bearing } = measure(b);
+  $('bridge').hidden = false;
+  $('bname').textContent = b.name;
+  const onIt = dist < 35;
+  $('arrow').style.display = onIt ? 'none' : '';
+  $('tick').style.display = onIt ? '' : 'none';
+  $('arrow').style.transform = `rotate(${bearing - (compass ?? 0)}deg)`;
+  const walk = Math.max(1, Math.round(dist * 1.3 / 80));
+  $('bdist').textContent = onIt ? 'You\'re on it!' : dist < 1000 ? `${Math.round(dist / 10) * 10} m away` : `${(dist / 1000).toFixed(1)} km away`;
+  $('bdir').textContent = onIt ? 'Stand at the side and watch the tracks' :
+    `${DIRS[Math.round(bearing / 45) % 8]} · about ${walk} min walk` + (compass == null ? ' · arrow points with north at the top' : '');
+  $('compass').hidden = compass != null || typeof DeviceOrientationEvent?.requestPermission !== 'function';
+  $('nextb').hidden = bridges.length < 2;
+  $('nextb').textContent = `Another bridge (${pick + 1} of ${Math.min(bridges.length, 8)})`;
+}
+
+function choose(i) {
+  pick = i;
+  const b = bridges[pick];
+  spot = findSpot(lines, xy(b.lat, b.lon));
+  trains = []; lastFetch = 0;
+  if (!spot || !(spot.A || spot.B)) { $('where').textContent = 'Couldn\'t place that bridge on a line'; return; }
+  const nm = id => spot.L.stations[id]?.name;
+  const between = spot.A && spot.B ? `between ${nm(spot.A)} and ${nm(spot.B)}` : `near ${nm(spot.A || spot.B)}`;
+  $('where').textContent = `${spot.L.name} line, ${between}`;
+  renderBridge(); render();
+  refresh().catch(fail);
+}
+
+async function start(lat, lon) {
+  $('msg').hidden = true;
+  if (!spot) $('where').textContent = 'Looking for railway bridges…';
+  cosLat = Math.cos(lat * Math.PI / 180);
+  const prev = bridges[pick];
+  here = { lat, lon };
+  try {
+    const ids = await nearbyLines(lat, lon);
+    if (!ids.length) { $('where').textContent = 'No Overground line nearby'; showMsg('There\'s no London Overground station within 2.5 km of you.'); return; }
+    lines = await Promise.all(ids.map(lineData));
+    const osm = await osmBridges(lat, lon);
+    // Keep only bridges over lines TfL has trains for.
+    bridges = (osm || []).filter(b => lines.some(L => L.paths.some(pa => project(pa, xy(b.lat, b.lon)).dist < 60)));
+    if (!bridges.length) {
+      const s = findSpot(lines, xy(lat, lon));
+      if (!s) { showMsg('Couldn\'t match your position to a railway line.'); return; }
+      const pt = pointAt(s.path, s.chain);
+      bridges = [{ ...pt, name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' }];
+    }
+    bridges.sort((a, b) => measure(a).dist - measure(b).dist);
+    bridges = bridges.slice(0, 8);
+    const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
+    choose(same > 0 ? same : 0);
+    clearInterval(timer);
+    timer = setInterval(() => { render(); if (spot && Date.now() - lastFetch > REFRESH_MS) refresh().catch(fail); }, 1000);
+    follow();
+  } catch (e) { fail(e); }
+}
+
+// Convert a chainage on a path back to lat/lon.
+function pointAt(path, c) {
+  const { pts, cum } = path;
+  let i = cum.findIndex(v => v >= c); if (i < 1) i = 1;
+  const t = (c - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+  const x = pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), y = pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]);
+  return { lat: y / 6371000 * 180 / Math.PI, lon: x / (6371000 * cosLat) * 180 / Math.PI };
+}
+
+// Keep the distance and arrow live as you walk.
+function follow() {
+  if (watchId != null || !navigator.geolocation || !here?.live) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    here = { lat: p.coords.latitude, lon: p.coords.longitude, live: true };
+    renderBridge();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+}
+
+function onTurn(e) {
+  let h = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+  if (h == null) return;
+  compass = (h + (screen.orientation?.angle || 0)) % 360;
+  renderBridge();
+}
+addEventListener('deviceorientationabsolute', onTurn);
+addEventListener('deviceorientation', onTurn);
+async function askCompass() {
+  try { if ((await DeviceOrientationEvent.requestPermission()) === 'granted') addEventListener('deviceorientation', onTurn); } catch {}
+}
+
+function fail(e) {
+  console.error(e);
+  $('where').textContent = 'Couldn\'t reach TfL';
+  showMsg('Couldn\'t get train data from TfL. Check your signal and try again.');
+}
+
+function locate() {
+  if (!navigator.geolocation) { showMsg('This browser can\'t share your location.'); return; }
+  if (!spot) $('where').textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(
+    p => { start(p.coords.latitude, p.coords.longitude).then(() => { here.live = true; follow(); }); },
+    () => { if (!spot) { $('where').textContent = 'Location not available'; showMsg('Location is turned off for this app. Allow it in your phone\'s settings, or try a sample spot.'); } },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+}
+
+function bindButtons() {
+  $('go') && ($('go').onclick = locate);
+  $('demo') && ($('demo').onclick = () => start(DEMO.lat, DEMO.lon));
+}
+$('compass').onclick = askCompass;
+$('nextb').onclick = () => choose((pick + 1) % bridges.length);
+
+bindButtons();
+// Find you as soon as the app opens, and again whenever it comes back to the front.
+locate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) locate(); });
+}

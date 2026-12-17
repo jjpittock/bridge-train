@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Train under the bridge</title>
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bridge">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14161a;--panel:#1e2127;--ink:#f3f1ec;--dim:#9aa0a8;--line:#ee7c0e;--hot:#ff4d3d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;
+ padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:560px;margin:0 auto;padding:18px 18px 28px;display:flex;flex-direction:column;gap:18px;min-height:100%}
+header{display:flex;align-items:center;gap:12px}
+header svg{flex:none}
+h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em}
+#where{color:var(--dim);font-size:15px;margin-top:2px}
+#bridge{display:grid;grid-template-columns:112px 1fr;gap:16px;align-items:center;background:var(--panel);border-radius:22px;padding:16px}
+#dial{width:112px;height:112px}
+#arrow{transform-origin:50px 50px;transform-box:view-box;transition:transform .25s}
+#bname{font:700 24px/1.1 "Barlow Condensed",sans-serif}
+#bdist{font:700 34px/1.1 "Barlow Condensed",sans-serif;color:var(--line);margin-top:2px}
+#bdir{color:var(--dim);font-size:14px;margin:2px 0 10px}
+#bridge button{min-height:40px;padding:0 12px;font-size:14px}
+#hero{background:var(--line);color:#14161a;border-radius:22px;padding:22px 22px 20px;position:relative;overflow:hidden;transition:background .3s}
+#hero.now{background:var(--hot);animation:pulse 1s infinite}
+@keyframes pulse{50%{filter:brightness(1.15)}}
+@media(prefers-reduced-motion:reduce){#hero.now{animation:none}}
+#hero .lbl{font-weight:600;font-size:16px}
+#count{font:700 clamp(96px,30vw,150px)/.9 "Barlow Condensed",sans-serif;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+#dir{font-size:19px;font-weight:600}
+#sub{font-size:15px;opacity:.8;margin-top:2px}
+#track{position:absolute;inset:auto 0 0 0;height:8px;background:rgba(0,0,0,.18)}
+#track i{display:block;height:100%;background:#14161a;width:0;transition:width 1s linear}
+ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+li{background:var(--panel);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+li b{font:700 26px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;min-width:3.2em}
+li .d{font-weight:600}
+li .s{color:var(--dim);font-size:14px}
+li .dot{width:10px;height:10px;border-radius:50%}
+.msg{background:var(--panel);border-radius:14px;padding:16px;color:var(--ink)}
+.msg p{margin:0 0 10px}.msg p:last-child{margin:0}
+button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:0;background:var(--ink);color:#14161a;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid #3a3f47}
+button:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+footer{margin-top:auto;color:var(--dim);font-size:13px}
+footer a{color:var(--dim)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+ <header>
+  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#ee7c0e"/><path d="M4 15h32M8 15v8M32 15v8M8 23a12 9 0 0 1 24 0" stroke="#14161a" stroke-width="3" fill="none"/><path d="M6 33h28" stroke="#14161a" stroke-width="3"/></svg>
+  <div><h1>Train under the bridge</h1><div id="where">Finding you…</div></div>
+ </header>
+
+ <section id="bridge" hidden>
+  <svg id="dial" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="#3a3f47" stroke-width="3"/>
+   <g id="arrow"><path d="M50 10 L72 62 L50 52 L28 62 Z" fill="var(--line)"/></g>
+   <path id="tick" d="M30 52 L44 66 L72 36" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" style="display:none"/></svg>
+  <div>
+   <div id="bname"></div>
+   <div id="bdist"></div>
+   <div id="bdir"></div>
+   <div class="row"><button class="ghost" id="nextb">Another bridge</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
+  </div>
+ </section>
+
+ <section id="hero" hidden aria-live="polite">
+  <div class="lbl" id="lbl">Next train under the bridge</div>
+  <div id="count">--</div>
+  <div id="dir"></div>
+  <div id="sub"></div>
+  <div id="track"><i id="bar"></i></div>
+ </section>
+
+ <ol id="list"></ol>
+
+ <div class="msg" id="msg">
+  <p>Allow location so the app can find the railway line you're standing over.</p>
+  <div class="row"><button id="go">Use my location</button><button class="ghost" id="demo">Try Walthamstow Central</button></div>
+ </div>
+
+ <footer>
+  Estimates from TfL live arrival predictions for London Overground, worked out for the bridge shown. Bridges come from OpenStreetMap. Usually right to within about 30 seconds. Freight trains and Greater Anglia trains aren't in TfL's data.
+  <span id="upd"></span>
+ </footer>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
