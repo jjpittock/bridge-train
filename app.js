@@ -280,7 +280,8 @@ function renderBridge() {
     `${DIRS[Math.round(bearing / 45) % 8]} · about ${walk} min walk` + (compass == null ? ' · arrow points with north at the top' : '');
   $('compass').hidden = compass != null || typeof DeviceOrientationEvent?.requestPermission !== 'function';
   $('nextb').hidden = bridges.length < 2;
-  $('nextb').textContent = `Another bridge (${pick + 1} of ${Math.min(bridges.length, 8)})`;
+  $('nextb').textContent = `Next nearest (${pick + 1} of ${bridges.length})`;
+  if (!$('picker').hidden) renderPicker();
 }
 
 function choose(i) {
@@ -308,7 +309,11 @@ async function start(lat, lon) {
     lines = await Promise.all(ids.map(lineData));
     const osm = await osmBridges(lat, lon);
     // Keep only bridges over lines TfL has trains for.
-    bridges = (osm || []).filter(b => lines.some(L => L.paths.some(pa => project(pa, xy(b.lat, b.lon)).dist < 60)));
+    bridges = (osm || []).filter(b => {
+      const L = lines.find(L => L.paths.some(pa => project(pa, xy(b.lat, b.lon)).dist < 60));
+      if (L) b.line = L.name;
+      return !!L;
+    });
     if (!bridges.length) {
       const s = findSpot(lines, xy(lat, lon));
       if (!s) { showMsg('Couldn\'t match your position to a railway line.'); return; }
@@ -316,7 +321,7 @@ async function start(lat, lon) {
       bridges = [{ ...pt, name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' }];
     }
     bridges.sort((a, b) => measure(a).dist - measure(b).dist);
-    bridges = bridges.slice(0, 8);
+    bridges = bridges.slice(0, 25);
     const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
     choose(same > 0 ? same : 0);
     clearInterval(timer);
@@ -376,6 +381,34 @@ function bindButtons() {
 }
 $('compass').onclick = askCompass;
 $('nextb').onclick = () => choose((pick + 1) % bridges.length);
+
+// ---------- list of bridges within 500 m ----------
+const LIST_RANGE = 500;
+function renderPicker() {
+  const rows = bridges.map((b, i) => ({ b, i, ...measure(b) }));
+  let near = rows.filter(r => r.dist <= LIST_RANGE);
+  $('pnote').textContent = near.length ? `${near.length} bridge${near.length > 1 ? 's' : ''} over the railway within ${LIST_RANGE} m. Tap one to see its trains.`
+    : `No bridges within ${LIST_RANGE} m. The nearest ones are below.`;
+  if (!near.length) near = rows.slice(0, 3);
+  $('blist').innerHTML = near.map(r => `<li><button data-i="${r.i}"${r.i === pick ? ' aria-current="true"' : ''}>
+    <span class="bn">${esc(r.b.name)}${r.i === pick ? ' <em>showing</em>' : ''}</span>
+    <span class="bm">${r.dist < 35 ? 'You\'re on it' : Math.round(r.dist / 10) * 10 + ' m ' + DIRS[Math.round(r.bearing / 45) % 8]}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
+  </button></li>`).join('');
+}
+$('listb').onclick = () => {
+  const open = $('picker').hidden;
+  $('picker').hidden = !open;
+  $('listb').textContent = open ? 'Hide list' : 'All bridges within 500 m';
+  if (open) { renderPicker(); $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+};
+$('blist').onclick = e => {
+  const btn = e.target.closest('button[data-i]');
+  if (!btn) return;
+  choose(+btn.dataset.i);
+  $('picker').hidden = true;
+  $('listb').textContent = 'All bridges within 500 m';
+  scrollTo({ top: 0, behavior: 'smooth' });
+};
 
 bindButtons();
 // Find you as soon as the app opens, and again whenever it comes back to the front.

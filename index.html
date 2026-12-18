@@ -32,6 +32,15 @@ h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em
 #bdist{font:700 34px/1.1 "Barlow Condensed",sans-serif;color:var(--line);margin-top:2px}
 #bdir{color:var(--dim);font-size:14px;margin:2px 0 10px}
 #bridge button{min-height:40px;padding:0 12px;font-size:14px}
+#picker{background:var(--panel);border-radius:22px;padding:16px}
+#picker h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}
+#pnote{color:var(--dim);font-size:14px;margin:0 0 12px}
+#blist li{display:block;padding:0;background:none}
+#blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:#2a2e35;color:var(--ink);border-radius:12px}
+#blist button[aria-current]{outline:2px solid var(--line)}
+#blist .bn{font-weight:600;font-size:17px}
+#blist .bn em{font-style:normal;font-size:13px;color:var(--line);margin-left:6px}
+#blist .bm{color:var(--dim);font-size:14px}
 #hero{background:var(--line);color:#14161a;border-radius:22px;padding:22px 22px 20px;position:relative;overflow:hidden;transition:background .3s}
 #hero.now{background:var(--hot);animation:pulse 1s infinite}
 @keyframes pulse{50%{filter:brightness(1.15)}}
@@ -74,8 +83,14 @@ footer a{color:var(--dim)}
    <div id="bname"></div>
    <div id="bdist"></div>
    <div id="bdir"></div>
-   <div class="row"><button class="ghost" id="nextb">Another bridge</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
+   <div class="row"><button class="ghost" id="listb">All bridges within 500 m</button><button class="ghost" id="nextb">Next nearest</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
   </div>
+ </section>
+
+ <section id="picker" hidden>
+  <h2>Bridges near you</h2>
+  <p id="pnote"></p>
+  <ol id="blist"></ol>
  </section>
 
  <section id="hero" hidden aria-live="polite">
