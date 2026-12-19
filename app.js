@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-19T11:19:58Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-19T16:59:05Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };

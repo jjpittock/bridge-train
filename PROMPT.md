@@ -2,6 +2,8 @@
 
 Paste the prompt below into a new Claude Code session to recreate this app as it stands. It includes the TfL data pitfalls found during testing, so a rebuild avoids them.
 
+**Last updated:** 19 Dec 2026, to include parallel loading, the loading steps, the bridge-map diagnostics and the Overpass fixes.
+
 **Before you start:** create the GitHub repository first, and make sure the session can reach `api.tfl.gov.uk`, `overpass-api.de` and your `github.io` site, so it can test against live data. To use it elsewhere, change "Walthamstow, E17", the test coordinates and the line names.
 
 ```
@@ -34,6 +36,18 @@ WHAT IT DOES
   Web Audio API. Unlock audio on a tap (iPhone rule). Vibrate too where
   supported. Use cool-downs so alerts don't repeat when estimates shift.
 - If there are no trains, say why: night-time, TfL unreachable, or none due.
+- While loading, show a "Getting ready" panel with steps and spinners/ticks:
+  finding your location; getting train lines and times from TfL; getting
+  the bridge map from OpenStreetMap ("usually a few seconds, sometimes up
+  to 30", and "Server busy, trying another (2 of 4)…" on retries);
+  working out trains under the bridge. Hide it once trains are shown.
+- Load the bridge map and the TfL data in parallel, and prefetch arrivals
+  for the nearby stations while the map loads, so the countdown appears
+  as soon as the map arrives.
+- Under the bridge list, show a small diagnostic line (railway pieces,
+  bridges of any kind, how many cross the railway, how many are over
+  Overground lines, which server answered) and a "Reload bridge map"
+  button that clears the saved map and fetches it again.
 - Test mode: ?at=LAT,LON in the address pretends I'm standing there, with
   a yellow banner.
 - Show the build date and time small in the footer. Stamp it into app.js
@@ -52,12 +66,24 @@ DATA (no API keys)
 - Bridges: OpenStreetMap Overpass API, called from the browser. A bridge
   is where a highway way with bridge=* crosses a railway=rail way that is
   not in a tunnel. Merge duplicate crossings within ~45 m. Also read the
-  bridge:name tag.
+  bridge:name tag. Search 1300 m around me (the largest list range plus
+  slack), with [timeout:40].
+
+KNOWN OVERPASS PITFALLS (handle these)
+- Busy servers answer "200 OK" with a "remark" saying the query timed
+  out, and only part of the data. Treat a remark containing error/timeout,
+  or an answer with no railway in it, as a failure and try the next
+  server: overpass-api.de, overpass.private.coffee,
+  maps.mail.ru/osm/tools/overpass, overpass.kumi.systems.
+- Never cache a failed or partial answer. Cache good answers in
+  localStorage for 3 days, keyed by location rounded to 3 decimals, and
+  version the cache key so a fix can discard old saved maps.
 
 KNOWN TfL PITFALLS (handle these)
 - TfL lineStrings are coarse, roughly straight lines between stations.
-  Accept bridges up to ~250 m from them, but require the crossed OSM
-  railway to run in roughly the same direction (within ~35°).
+  Always accept a bridge within 60 m of them. Accept one up to 250 m away
+  only if the crossed OSM railway runs in roughly the same direction as
+  the TfL line there (within ~45°).
 - Work out direction from orderedLineRoutes (full end-to-end station
   lists), not just stopPointSequences, which are branch pieces. Otherwise
   Liverpool Street trains on the Chingford branch get lost.
@@ -78,5 +104,6 @@ TECH AND HOSTING
   caveats for sound.
 - Before publishing, test against live TfL data in both directions on
   both the Weaver and Suffragette lines, plus a mocked bridge at
-  51.58389, -0.01129.
+  51.58389, -0.01129. Also test a slow Overpass server and one that
+  returns a partial answer with a timeout remark.
 ```
