@@ -9,7 +9,7 @@ const REFRESH_MS = 20000;
 
 const $ = id => document.getElementById(id);
 let cosLat = Math.cos(51.58 * Math.PI / 180);
-let here = null, spot = null, trains = [], lastFetch = 0, timer = null, buzzed = new Set();
+let here = null, spot = null, trains = [], lastFetch = 0, timer = null;
 
 // ---------- geometry (local flat-earth metres) ----------
 const xy = (lat, lon) => [lon * Math.PI / 180 * 6371000 * cosLat, lat * Math.PI / 180 * 6371000];
@@ -219,11 +219,58 @@ function render() {
   $('dir').textContent = 'Towards ' + n.destName;
   $('sub').textContent = n.from ? `Coming from the ${n.from} side` : '';
   $('bar').style.width = Math.max(0, Math.min(100, 100 - secs / 3)) + '%';
-  if (secs < 20 && !buzzed.has(n.t) && navigator.vibrate) { buzzed.add(n.t); navigator.vibrate([200, 100, 200]); }
+  // Alerts: a chime about 30 s before, a horn as it passes. Cool-downs stop repeats when estimates shift.
+  if (secs < 30 && secs > 8 && now - warnedAt > 60000) { warnedAt = now; chime(); navigator.vibrate?.([200, 100, 200]); }
+  if (passing && secs > -5 && now - hornedAt > 45000) { hornedAt = now; horn(); }
   $('list').innerHTML = upcoming.slice(1, 7).map(t => `<li><b>${fmt((t.t - now) / 1000)}</b>
     <div><div class="d">Towards ${esc(t.destName)}</div><div class="s">${t.from ? 'from the ' + esc(t.from) + ' side' : ''}</div></div>
     <span class="dot" style="background:${colour}"></span></li>`).join('');
 }
+
+// ---------- sound ----------
+let soundOn = false, ctx = null, warnedAt = 0, hornedAt = 0;
+try { soundOn = localStorage.getItem('sound') === '1'; } catch {}
+
+function audio() {
+  if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; ctx = new AC(); }
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+function tone(freq, start, dur, type = 'sine', vol = 0.3) {
+  const c = audio(); if (!c) return;
+  const t = c.currentTime + start, o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.03);
+  g.gain.setValueAtTime(vol, t + dur - 0.08); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+function chime() { if (!soundOn) return; tone(784, 0, 0.35); tone(988, 0.38, 0.35); tone(1319, 0.76, 0.6); }
+function horn() {
+  if (!soundOn) return;
+  const c = audio(); if (!c) return;
+  // Two-note train horn: sawtooths through a low-pass filter.
+  const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; f.connect(c.destination);
+  for (const [hz, at, dur] of [[311, 0, 0.9], [370, 0, 0.9], [311, 1.1, 1.4], [370, 1.1, 1.4]]) {
+    const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth'; o.frequency.value = hz;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.05);
+    g.gain.setValueAtTime(0.18, t + dur - 0.15); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g).connect(f); o.start(t); o.stop(t + dur + 0.05);
+  }
+}
+function renderSound() {
+  $('sound').textContent = soundOn ? 'Sound on' : 'Sound off';
+  $('sound').setAttribute('aria-pressed', soundOn);
+}
+$('sound').onclick = () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('sound', soundOn ? '1' : '0'); } catch {}
+  renderSound();
+  if (soundOn) chime();   // play once so you know it works (and so iPhone allows sound)
+};
+// iPhone only allows sound after a tap: wake the audio on the first touch.
+addEventListener('pointerdown', () => { if (soundOn) audio(); }, { once: true });
+renderSound();
 
 function showMsg(html, buttons = true) {
   $('msg').hidden = false;
