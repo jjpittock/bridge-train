@@ -538,6 +538,15 @@ $('blist').onclick = e => {
 
 bindButtons();
 // Find you as soon as the app opens, and again whenever it comes back to the front.
-locate();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) locate(); });
+// Test mode: add ?at=LAT,LON to the address to pretend you're standing there.
+const TEST = (new URLSearchParams(location.search).get('at') || '').split(',').map(Number);
+if (TEST.length === 2 && TEST.every(n => isFinite(n) && n !== 0)) {
+  $('testbar').hidden = false;
+  $('testbar').textContent = `Test mode: pretending you're at ${TEST[0].toFixed(5)}, ${TEST[1].toFixed(5)}. Remove ?at=… from the address to use your real location.`;
+  start(TEST[0], TEST[1]);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && spot) refresh().catch(fail); });
+} else {
+  locate();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) locate(); });
+}
 }
