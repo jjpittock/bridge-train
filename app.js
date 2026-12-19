@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-19T10:57:47Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-19T11:19:58Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -54,7 +54,7 @@ async function nearbyLines(lat, lon) {
   const ids = new Set();
   for (const sp of r.stopPoints || [])
     for (const g of sp.lineModeGroups || [])
-      if (g.modeName === 'overground') g.lineIdentifier.forEach(id => ids.add(id));
+      if (g.modeName === 'overground') { g.lineIdentifier.forEach(id => ids.add(id)); rawArrivals(sp.naptanId); }
   return [...ids];
 }
 
@@ -120,10 +120,21 @@ function heading(spot, S, D) {
 
 let fetchErrors = 0, rawCount = 0;
 const tidy = n => n.replace(/ (Rail|Overground) Station$/, '').replace(/^London /, '');
+// Raw arrivals per station, shared and kept for 15 s, so they can be fetched early (while the map loads).
+const rawCache = {};
+function rawArrivals(stationId) {
+  const c = rawCache[stationId];
+  if (c && Date.now() - c.t < 15000) return c.p;
+  const p = get(`/StopPoint/${stationId}/Arrivals`);
+  p.catch(() => delete rawCache[stationId]);
+  rawCache[stationId] = { t: Date.now(), p };
+  return p;
+}
+
 async function arrivals(stationId, lineId) {
   let list = [], ok = false;
   try {
-    const r = await get(`/StopPoint/${stationId}/Arrivals`);
+    const r = await rawArrivals(stationId);
     list = r.filter(a => a.lineId === lineId).map(a => ({
       vid: a.vehicleId || '', dest: a.destinationNaptanId, destName: tidy(a.destinationName || a.towards || ''),
       t: Date.parse(a.expectedArrival)
@@ -199,6 +210,7 @@ function render() {
   const colour = COLOURS[spot.L.id] || '#ee7c0e';
   document.documentElement.style.setProperty('--line', colour);
   const hero = $('hero');
+  if (loading) { hero.hidden = true; return; }
   if (!upcoming.length) {
     hero.hidden = false; hero.classList.remove('now');
     $('lbl').textContent = heroLabel();
@@ -287,7 +299,7 @@ const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.p
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 let mapInfo = '';   // shown under the bridge list, to help spot map problems
 
-async function osmBridges(lat, lon) {
+async function osmBridges(lat, lon, progress = () => {}) {
   const key = `br3:${lat.toFixed(3)},${lon.toFixed(3)}`;
   const hit = cached(key, 3 * 864e5);
   if (hit) { mapInfo = hit.info + ' (saved copy)'; return hit.list; }
@@ -295,7 +307,8 @@ async function osmBridges(lat, lon) {
   const q = `[out:json][timeout:40];(way(around:1300,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
             `way(around:1300,${lat},${lon})[highway][bridge][bridge!=no];);out geom;`;
   let data = null, server = '';
-  for (const url of OVERPASS) {
+  for (const [n, url] of OVERPASS.entries()) {
+    if (n) progress(`Server busy, trying another (${n + 1} of ${OVERPASS.length})…`);
     try {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) });
       if (!r.ok) continue;
@@ -396,7 +409,7 @@ const mapUrl = b => IOS ? `https://maps.apple.com/?ll=${b.lat},${b.lon}&q=${enco
 const walkUrl = b => IOS ? `https://maps.apple.com/?daddr=${b.lat},${b.lon}&dirflg=w`
   : `https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lon}&travelmode=walking`;
 
-function choose(i) {
+function choose(i, first) {
   pick = i;
   const b = bridges[pick];
   spot = findSpot(lines, xy(b.lat, b.lon));
@@ -406,7 +419,28 @@ function choose(i) {
   const between = spot.A && spot.B ? `between ${nm(spot.A)} and ${nm(spot.B)}` : `near ${nm(spot.A || spot.B)}`;
   $('where').textContent = `${spot.L.name} line, ${between}`;
   renderBridge(); render();
-  refresh().catch(fail);
+  refresh().catch(fail).finally(() => { if (first && loading) { step('trains', 'done'); loading = false; renderSteps(); render(); } });
+}
+
+// ---------- loading progress ----------
+const steps = {
+  loc:    { label: 'Finding your location', state: 'wait' },
+  lines:  { label: 'Getting train lines and times from TfL', state: 'wait' },
+  map:    { label: 'Getting the bridge map from OpenStreetMap', state: 'wait' },
+  trains: { label: 'Working out trains under the bridge', state: 'wait' },
+};
+let loading = true;
+function step(k, state, note) {
+  steps[k].state = state;
+  if (note !== undefined) steps[k].note = note;
+  renderSteps();
+}
+function renderSteps() {
+  $('steps').hidden = !loading;
+  if (!loading) return;
+  const icon = { wait: '', busy: '<i class="spin"></i>', done: '✓', fail: '!' };
+  $('steps').innerHTML = '<h2>Getting ready</h2><ol>' + Object.values(steps).map(s =>
+    `<li class="${s.state}"><span class="ic">${icon[s.state]}</span><span>${esc(s.label)}${s.note ? `<small>${esc(s.note)}</small>` : ''}</span></li>`).join('') + '</ol>';
 }
 
 async function start(lat, lon) {
@@ -416,10 +450,18 @@ async function start(lat, lon) {
   const prev = bridges[pick];
   here = { lat, lon };
   try {
+    step('loc', 'done');
+    step('lines', 'busy', '');
+    step('map', 'busy', 'Usually a few seconds, sometimes up to 30');
+    // TfL (lines and train times) and the bridge map load at the same time.
+    const mapP = osmBridges(lat, lon, note => step('map', 'busy', note))
+      .then(r => { step('map', r ? 'done' : 'fail', r ? '' : 'Unavailable, using the nearest point on the line'); return r; });
     const ids = await nearbyLines(lat, lon);
-    if (!ids.length) { $('where').textContent = 'No Overground line nearby'; showMsg('There\'s no London Overground station within 2.5 km of you.'); return; }
+    if (!ids.length) { step('lines', 'fail', 'No Overground station within 2.5 km'); $('where').textContent = 'No Overground line nearby'; showMsg('There\'s no London Overground station within 2.5 km of you.'); return; }
     lines = await Promise.all(ids.map(lineData));
-    const osm = await osmBridges(lat, lon);
+    step('lines', 'done', '');
+    const osm = await mapP;
+    step('trains', 'busy');
     // Keep only bridges over lines TfL has trains for.
     bridges = (osm || []).filter(b => {
       // TfL's track shapes are rough straight lines between stations, so allow some distance,
@@ -445,7 +487,7 @@ async function start(lat, lon) {
     bridges = bridges.slice(0, 60);
     labelBridges();
     const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
-    choose(same > 0 ? same : 0);
+    choose(same > 0 ? same : 0, true);
     clearInterval(timer);
     timer = setInterval(() => { render(); if (spot && Date.now() - lastFetch > REFRESH_MS) refresh().catch(fail); }, 1000);
     follow();
@@ -484,16 +526,17 @@ async function askCompass() {
 
 function fail(e) {
   console.error(e);
+  if (loading) step('lines', 'fail', 'Couldn\'t reach TfL');
   $('where').textContent = 'Couldn\'t reach TfL';
   showMsg('Couldn\'t get train data from TfL. Check your signal and try again.');
 }
 
 function locate() {
   if (!navigator.geolocation) { showMsg('This browser can\'t share your location.'); return; }
-  if (!spot) $('where').textContent = 'Finding you…';
+  if (!spot) { $('where').textContent = 'Finding you…'; step('loc', 'busy'); }
   navigator.geolocation.getCurrentPosition(
     p => { start(p.coords.latitude, p.coords.longitude).then(() => { here.live = true; follow(); }); },
-    () => { if (!spot) { $('where').textContent = 'Location not available'; showMsg('Location is turned off for this app. Allow it in your phone\'s settings, or try a sample spot.'); } },
+    () => { if (!spot) { step('loc', 'fail', 'Location not allowed'); $('where').textContent = 'Location not available'; showMsg('Location is turned off for this app. Allow it in your phone\'s settings, or try a sample spot.'); } },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
 }
 

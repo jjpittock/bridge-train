@@ -28,6 +28,19 @@ header svg{flex:none}
 #sound[aria-pressed=true]{background:var(--line);color:#14161a;border-color:transparent}
 h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em}
 #where{color:var(--dim);font-size:15px;margin-top:2px}
+#steps{background:var(--panel);border-radius:22px;padding:18px}
+#steps h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 10px}
+#steps ol{gap:10px}
+#steps li{display:flex;gap:12px;align-items:flex-start;background:none;padding:0;color:var(--dim)}
+#steps li.busy,#steps li.done{color:var(--ink)}
+#steps li.fail{color:var(--hot)}
+#steps .ic{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid #3a3f47;display:grid;place-items:center;font-size:13px;font-weight:700}
+#steps li.done .ic{background:var(--line);border-color:var(--line);color:#14161a}
+#steps li.fail .ic{border-color:var(--hot)}
+#steps small{display:block;color:var(--dim);font-size:13px}
+.spin{width:12px;height:12px;border:2px solid var(--line);border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
 #bridge{display:grid;grid-template-columns:112px 1fr;gap:16px;align-items:center;background:var(--panel);border-radius:22px;padding:16px}
 #dial{width:112px;height:112px}
 #arrow{transform-origin:50px 50px;transform-box:view-box;transition:transform .25s}
@@ -89,6 +102,8 @@ footer a{color:var(--dim)}
   <button class="ghost" id="sound" aria-pressed="false">Sound off</button>
  </header>
 
+ <section id="steps" hidden aria-live="polite"></section>
+
  <section id="bridge" hidden>
   <svg id="dial" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="#3a3f47" stroke-width="3"/>
    <g id="arrow"><path d="M50 10 L72 62 L50 52 L28 62 Z" fill="var(--line)"/></g>
@@ -134,6 +149,6 @@ footer a{color:var(--dim)}
  </footer>
 </main>
 
-<script src="app.js?v=20261219105747"></script>
+<script src="app.js?v=20261219111958"></script>
 </body>
 </html>
