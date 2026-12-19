@@ -116,14 +116,16 @@ function heading(spot, S, D) {
   return 0;
 }
 
+let fetchErrors = 0, rawCount = 0;
 async function arrivals(stationId, lineId) {
-  let list = [];
+  let list = [], ok = false;
   try {
     const r = await get(`/StopPoint/${stationId}/Arrivals`);
     list = r.filter(a => a.lineId === lineId).map(a => ({
       vid: a.vehicleId || '', dest: a.destinationNaptanId, destName: a.destinationName || a.towards || '',
       t: Date.parse(a.expectedArrival)
     }));
+    ok = true;
   } catch {}
   if (!list.length) {
     try {
@@ -132,7 +134,18 @@ async function arrivals(stationId, lineId) {
         vid: '', dest: a.destinationNaptanId, destName: a.destinationName || '',
         t: Date.parse(a.estimatedTimeOfArrival || a.scheduledTimeOfArrival || a.estimatedTimeOfDeparture || a.scheduledTimeOfDeparture)
       }));
+      ok = true;
     } catch {}
+  }
+  if (!ok) fetchErrors++;
+  // If TfL's destination id isn't one we know, match the destination by name.
+  for (const a of list) {
+    const L = spot?.L;
+    if (L && !(a.dest in L.stations)) {
+      const n = a.destName.replace(/ (Rail|Overground) Station$/, '').toLowerCase();
+      const hit = Object.entries(L.stations).find(([, st]) => st.name.toLowerCase() === n || n.includes(st.name.toLowerCase()));
+      if (hit) a.dest = hit[0];
+    }
   }
   return list.filter(a => a.t && !isNaN(a.t));
 }
@@ -141,6 +154,7 @@ async function refresh() {
   if (!spot) return;
   const { L, A, B, chain, chainOf } = spot;
   const segLen = A && B ? chainOf[B] - chainOf[A] : 0;
+  fetchErrors = 0;
   const [aList, bList] = await Promise.all([A ? arrivals(A, L.id) : [], B ? arrivals(B, L.id) : []]);
 
   // Learn run time between A and B from trains that appear at both.
@@ -163,6 +177,7 @@ async function refresh() {
   if (B) add(bList, B, +1);   // heading up the line, reaches bridge before B
   if (A) add(aList, A, -1);   // heading down the line, reaches bridge before A
   out.sort((x, y) => x.t - y.t);
+  rawCount = aList.length + bList.length;
   trains = out;
   lastFetch = Date.now();
   $('upd').textContent = ' Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.';
@@ -183,8 +198,14 @@ function render() {
   if (!upcoming.length) {
     hero.hidden = false; hero.classList.remove('now');
     $('lbl').textContent = 'Next train under the bridge';
-    $('count').textContent = '--';
-    $('dir').textContent = lastFetch ? 'No trains predicted right now' : 'Loading trains…';
+    const h = new Date().getHours();
+    const night = h < 6;
+    $('count').textContent = !lastFetch ? '…' : fetchErrors ? '!' : night ? 'Zzz' : '…';
+    $('dir').textContent = !lastFetch ? 'Loading trains…'
+      : fetchErrors ? 'Couldn\'t get train times from TfL. Retrying…'
+      : rawCount ? 'Trains are due at the stations either side, but none heading under this bridge yet'
+      : night ? 'No trains due. The Overground has probably stopped for the night'
+      : 'No trains due in the next half hour';
     $('sub').textContent = '';
     $('list').innerHTML = '';
     return;
