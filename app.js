@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-19T10:55:11Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-19T10:57:47Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -283,19 +283,30 @@ function showMsg(html, buttons = true) {
 }
 
 // ---------- bridges from OpenStreetMap ----------
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+let mapInfo = '';   // shown under the bridge list, to help spot map problems
 
 async function osmBridges(lat, lon) {
-  const key = `br2:${lat.toFixed(3)},${lon.toFixed(3)}`;
-  const hit = cached(key, 30 * 864e5);
-  if (hit) return hit;
-  const q = `[out:json][timeout:25];(way(around:2000,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
-            `way(around:2000,${lat},${lon})[highway][bridge][bridge!=no];);out geom;`;
-  let data = null;
+  const key = `br3:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const hit = cached(key, 3 * 864e5);
+  if (hit) { mapInfo = hit.info + ' (saved copy)'; return hit.list; }
+  // 1300 m covers the largest list range (1000 m) plus walking slack.
+  const q = `[out:json][timeout:40];(way(around:1300,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
+            `way(around:1300,${lat},${lon})[highway][bridge][bridge!=no];);out geom;`;
+  let data = null, server = '';
   for (const url of OVERPASS) {
-    try { const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) }); if (r.ok) { data = await r.json(); break; } } catch {}
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) });
+      if (!r.ok) continue;
+      const d = await r.json();
+      // A busy server can answer "200 OK" with a timeout remark and only part of the data: try the next one.
+      if (d.remark && /error|timed out|timeout/i.test(d.remark)) continue;
+      if (!(d.elements || []).some(w => w.tags?.railway === 'rail')) continue;
+      data = d; server = new URL(url).hostname; break;
+    } catch {}
   }
-  if (!data) return null;
+  if (!data) { mapInfo = 'Bridge map unavailable right now (OpenStreetMap servers busy). Tap Reload bridge map to try again.'; return null; }
   const rails = [], decks = [];
   for (const w of data.elements || []) {
     if (!w.geometry) continue;
@@ -325,7 +336,9 @@ async function osmBridges(lat, lon) {
     const p = xy(b.lat, b.lon);
     if (!out.some(o => { const q = xy(o.lat, o.lon); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 45; })) out.push(b);
   }
-  store(key, out);
+  const info = `Map: ${rails.length} railway pieces, ${decks.length} bridges of any kind, ${out.length} cross the railway (from ${server}).`;
+  mapInfo = info;
+  store(key, { list: out, info });
   return out;
 }
 
@@ -415,11 +428,13 @@ async function start(lat, lon) {
       for (const line of lines) for (const pa of line.paths) {
         const pr = project(pa, xy(b.lat, b.lon));
         const turn = b.railAng == null ? 0 : Math.abs(((pr.ang - b.railAng) % 180 + 270) % 180 - 90);
-        if (pr.dist < 250 && turn < 35 && pr.dist < bestD) { bestD = pr.dist; L = line; }
+        // Close to the line always counts; further away only if the railway runs the same way.
+        if ((pr.dist < 60 || (pr.dist < 250 && turn < 45)) && pr.dist < bestD) { bestD = pr.dist; L = line; }
       }
       if (L) { b.line = L.name; b.L = L; }
       return !!L;
     });
+    if (osm) mapInfo += ` ${bridges.length} over Overground lines.`;
     if (!bridges.length) {
       const s = findSpot(lines, xy(lat, lon));
       if (!s) { showMsg('Couldn\'t match your position to a railway line.'); return; }
@@ -521,14 +536,20 @@ function renderPicker() {
     <a class="map" href="${esc(mapUrl(r.b))}" target="_blank" rel="noopener">Map</a>
   </li>`).join('');
   // Only redraw when something visible changed, so taps aren't lost mid-redraw.
-  const key = LIST_RANGE + note + html;
+  const key = LIST_RANGE + note + html + mapInfo;
   if (key === pickerKey) return;
   pickerKey = key;
   renderRanges();
   $('pnote').textContent = note;
+  $('mapinfo').textContent = mapInfo;
   $('ptitle').textContent = `Bridges within ${LIST_RANGE} m`;
   $('blist').innerHTML = html;
 }
+$('remap').onclick = () => {
+  try { Object.keys(localStorage).filter(k => k.startsWith('br')).forEach(k => localStorage.removeItem(k)); } catch {}
+  mapInfo = 'Reloading bridge map…'; pickerKey = ''; renderPicker();
+  if (TEST.length === 2 && TEST.every(n => isFinite(n) && n !== 0)) start(TEST[0], TEST[1]); else locate();
+};
 $('tolist').onclick = () => $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' });
 $('blist').onclick = e => {
   const btn = e.target.closest('button[data-i]');
