@@ -321,7 +321,7 @@ async function start(lat, lon) {
       bridges = [{ ...pt, name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' }];
     }
     bridges.sort((a, b) => measure(a).dist - measure(b).dist);
-    bridges = bridges.slice(0, 25);
+    bridges = bridges.slice(0, 60);
     const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
     choose(same > 0 ? same : 0);
     clearInterval(timer);
@@ -382,9 +382,24 @@ function bindButtons() {
 $('compass').onclick = askCompass;
 $('nextb').onclick = () => choose((pick + 1) % bridges.length);
 
-// ---------- list of bridges within 500 m ----------
-const LIST_RANGE = 500;
+// ---------- list of bridges within a chosen range ----------
+const RANGES = [400, 600, 800, 1000];
+let LIST_RANGE = 600;
+try { const v = +localStorage.getItem('range'); if (RANGES.includes(v)) LIST_RANGE = v; } catch {}
+const listLabel = () => `All bridges within ${LIST_RANGE} m`;
+$('listb').textContent = listLabel();
+function renderRanges() {
+  $('ranges').innerHTML = RANGES.map(r => `<button data-r="${r}" aria-pressed="${r === LIST_RANGE}">${r} m</button>`).join('');
+}
+$('ranges').onclick = e => {
+  const b = e.target.closest('button[data-r]');
+  if (!b) return;
+  LIST_RANGE = +b.dataset.r;
+  try { localStorage.setItem('range', LIST_RANGE); } catch {}
+  renderPicker();
+};
 function renderPicker() {
+  renderRanges();
   const rows = bridges.map((b, i) => ({ b, i, ...measure(b) }));
   let near = rows.filter(r => r.dist <= LIST_RANGE);
   $('pnote').textContent = near.length ? `${near.length} bridge${near.length > 1 ? 's' : ''} over the railway within ${LIST_RANGE} m. Tap one to see its trains.`
@@ -398,7 +413,7 @@ function renderPicker() {
 $('listb').onclick = () => {
   const open = $('picker').hidden;
   $('picker').hidden = !open;
-  $('listb').textContent = open ? 'Hide list' : 'All bridges within 500 m';
+  $('listb').textContent = open ? 'Hide list' : listLabel();
   if (open) { renderPicker(); $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 };
 $('blist').onclick = e => {
@@ -406,7 +421,7 @@ $('blist').onclick = e => {
   if (!btn) return;
   choose(+btn.dataset.i);
   $('picker').hidden = true;
-  $('listb').textContent = 'All bridges within 500 m';
+  $('listb').textContent = listLabel();
   scrollTo({ top: 0, behavior: 'smooth' });
 };
 

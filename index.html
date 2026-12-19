@@ -34,6 +34,9 @@ h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em
 #bridge button{min-height:40px;padding:0 12px;font-size:14px}
 #picker{background:var(--panel);border-radius:22px;padding:16px}
 #picker h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0 10px}
+.seg button{min-height:44px;padding:0;font-size:15px;background:#2a2e35;color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--line);color:#14161a}
 #pnote{color:var(--dim);font-size:14px;margin:0 0 12px}
 #blist li{display:block;padding:0;background:none}
 #blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:#2a2e35;color:var(--ink);border-radius:12px}
@@ -89,6 +92,7 @@ footer a{color:var(--dim)}
 
  <section id="picker" hidden>
   <h2>Bridges near you</h2>
+  <div class="seg" id="ranges" role="group" aria-label="How far to look"></div>
   <p id="pnote"></p>
   <ol id="blist"></ol>
  </section>
