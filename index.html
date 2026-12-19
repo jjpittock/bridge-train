@@ -73,6 +73,7 @@ button.ghost{background:transparent;color:var(--ink);border:1px solid #3a3f47}
 button:focus-visible{outline:3px solid var(--line);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 footer{margin-top:auto;color:var(--dim);font-size:13px}
+#ver{margin-top:8px;font-size:12px;opacity:.7}
 footer a{color:var(--dim)}
 [hidden]{display:none!important}
 </style>
@@ -125,9 +126,10 @@ footer a{color:var(--dim)}
  <footer>
   Estimates from TfL live arrival predictions for London Overground, worked out for the bridge shown. Bridges come from OpenStreetMap. Usually right to within about 30 seconds. Freight trains and Greater Anglia trains aren't in TfL's data.
   <span id="upd"></span>
+  <div id="ver"></div>
  </footer>
 </main>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261219095713"></script>
 </body>
 </html>
