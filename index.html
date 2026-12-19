@@ -40,11 +40,14 @@ h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em
 .seg button{min-height:44px;padding:0;font-size:15px;background:#2a2e35;color:var(--ink)}
 .seg button[aria-pressed=true]{background:var(--line);color:#14161a}
 #pnote{color:var(--dim);font-size:14px;margin:0 0 12px}
-#blist li{display:block;padding:0;background:none}
-#blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:#2a2e35;color:var(--ink);border-radius:12px}
-#blist button[aria-current]{outline:2px solid var(--line)}
+.eyebrow{color:var(--dim);font-size:13px}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:12px;border:1px solid #3a3f47;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+#blist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;padding:0;background:#2a2e35;border-radius:12px;align-items:stretch;overflow:hidden}
+#blist li.sel{outline:2px solid var(--line);background:#30343c}
+#blist .map{display:flex;align-items:center;padding:0 16px;color:var(--line);font-weight:600;text-decoration:none;border-left:1px solid #3a3f47;min-width:64px;justify-content:center}
+#blist .tag{align-self:flex-start;font-size:12px;font-weight:600;background:var(--line);color:#14161a;border-radius:6px;padding:1px 6px;margin-bottom:2px}
+#blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:none;color:var(--ink);border-radius:0;min-height:56px;height:auto}
 #blist .bn{font-weight:600;font-size:17px}
-#blist .bn em{font-style:normal;font-size:13px;color:var(--line);margin-left:6px}
 #blist .bm{color:var(--dim);font-size:14px}
 #hero{background:var(--line);color:#14161a;border-radius:22px;padding:22px 22px 20px;position:relative;overflow:hidden;transition:background .3s}
 #hero.now{background:var(--hot);animation:pulse 1s infinite}
@@ -86,19 +89,14 @@ footer a{color:var(--dim)}
    <g id="arrow"><path d="M50 10 L72 62 L50 52 L28 62 Z" fill="var(--line)"/></g>
    <path id="tick" d="M30 52 L44 66 L72 36" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" style="display:none"/></svg>
   <div>
+   <div class="eyebrow">Selected bridge</div>
    <div id="bname"></div>
    <div id="bdist"></div>
    <div id="bdir"></div>
-   <div class="row"><button class="ghost" id="listb">All bridges within 500 m</button><button class="ghost" id="nextb">Next nearest</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
+   <div class="row"><a class="btn" id="walk" target="_blank" rel="noopener">Walking directions</a><button class="ghost" id="tolist">List of bridges</button><button class="ghost" id="nextb">Next nearest</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
   </div>
  </section>
 
- <section id="picker" hidden>
-  <h2>Bridges near you</h2>
-  <div class="seg" id="ranges" role="group" aria-label="How far to look"></div>
-  <p id="pnote"></p>
-  <ol id="blist"></ol>
- </section>
 
  <section id="hero" hidden aria-live="polite">
   <div class="lbl" id="lbl">Next train under the bridge</div>
@@ -109,6 +107,13 @@ footer a{color:var(--dim)}
  </section>
 
  <ol id="list"></ol>
+
+ <section id="picker" hidden>
+  <h2 id="ptitle">Bridges near you</h2>
+  <div class="seg" id="ranges" role="group" aria-label="How far to look"></div>
+  <p id="pnote"></p>
+  <ol id="blist"></ol>
+ </section>
 
  <div class="msg" id="msg">
   <p>Allow location so the app can find the railway line you're standing over.</p>

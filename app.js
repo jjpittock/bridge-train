@@ -188,6 +188,7 @@ async function refresh() {
 const fmt = s => s < 60 ? `${Math.max(0, Math.round(s))}s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+const heroLabel = () => { const b = bridges[pick]; return 'Next train under ' + (b?.named ? b.name : 'this bridge'); };
 function render() {
   if (!spot) return;
   const now = Date.now();
@@ -197,7 +198,7 @@ function render() {
   const hero = $('hero');
   if (!upcoming.length) {
     hero.hidden = false; hero.classList.remove('now');
-    $('lbl').textContent = 'Next train under the bridge';
+    $('lbl').textContent = heroLabel();
     const h = new Date().getHours();
     const night = h < 6;
     $('count').textContent = !lastFetch ? '…' : fetchErrors ? '!' : night ? 'Zzz' : '…';
@@ -214,7 +215,7 @@ function render() {
   hero.hidden = false;
   const passing = secs < 8;
   hero.classList.toggle('now', passing);
-  $('lbl').textContent = passing ? 'Look down!' : 'Next train under the bridge';
+  $('lbl').textContent = passing ? 'Look down!' : heroLabel();
   $('count').textContent = passing ? 'NOW' : fmt(secs);
   $('dir').textContent = 'Towards ' + n.destName;
   $('sub').textContent = n.from ? `Coming from the ${n.from} side` : '';
@@ -311,7 +312,7 @@ async function osmBridges(lat, lon) {
       const x = cross(g[i - 1], g[i], rg[j - 1], rg[j]);
       if (!x) continue;
       const foot = /footway|path|cycleway|pedestrian|steps/.test(tags.highway);
-      found.push({ lon: x[0], lat: x[1], name: tags.name || (foot ? 'Footbridge' : 'Road bridge'), named: !!tags.name, foot });
+      found.push({ lon: x[0], lat: x[1], name: tags.name || tags['bridge:name'] || (foot ? 'Footbridge' : 'Road bridge'), named: !!(tags.name || tags['bridge:name']), foot });
     }
   // One entry per bridge: pavements and carriageways often cross side by side.
   const out = [];
@@ -337,7 +338,8 @@ function renderBridge() {
   if (!b || !here) return;
   const { dist, bearing } = measure(b);
   $('bridge').hidden = false;
-  $('bname').textContent = b.name;
+  $('bname').textContent = b.label || b.name;
+  $('walk').href = walkUrl(b);
   const onIt = dist < 35;
   $('arrow').style.display = onIt ? 'none' : '';
   $('tick').style.display = onIt ? '' : 'none';
@@ -349,8 +351,32 @@ function renderBridge() {
   $('compass').hidden = compass != null || typeof DeviceOrientationEvent?.requestPermission !== 'function';
   $('nextb').hidden = bridges.length < 2;
   $('nextb').textContent = `Next nearest (${pick + 1} of ${bridges.length})`;
-  if (!$('picker').hidden) renderPicker();
+  renderPicker();
 }
+
+// Unnamed bridges get a label from the nearest station, e.g. "Footbridge, 250 m north of Wood Street".
+function labelBridges() {
+  for (const b of bridges) {
+    b.label = b.name;
+    if (b.named || !b.L) continue;
+    const p = xy(b.lat, b.lon);
+    let best = null;
+    for (const st of Object.values(b.L.stations)) {
+      if (st.lat == null) continue;
+      const q = xy(st.lat, st.lon), d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!best || d < best.d) best = { d, st, brg: (Math.atan2(p[0] - q[0], p[1] - q[1]) * 180 / Math.PI + 360) % 360 };
+    }
+    if (best) b.label = best.d < 120 ? `${b.name} at ${best.st.name} station`
+      : `${b.name}, ${Math.round(best.d / 50) * 50} m ${DIRS[Math.round(best.brg / 45) % 8]} of ${best.st.name}`;
+  }
+}
+
+// Map links: Apple Maps on iPhone/iPad, Google Maps elsewhere.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const mapUrl = b => IOS ? `https://maps.apple.com/?ll=${b.lat},${b.lon}&q=${encodeURIComponent(b.label || b.name)}`
+  : `https://www.google.com/maps/search/?api=1&query=${b.lat},${b.lon}`;
+const walkUrl = b => IOS ? `https://maps.apple.com/?daddr=${b.lat},${b.lon}&dirflg=w`
+  : `https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lon}&travelmode=walking`;
 
 function choose(i) {
   pick = i;
@@ -379,7 +405,7 @@ async function start(lat, lon) {
     // Keep only bridges over lines TfL has trains for.
     bridges = (osm || []).filter(b => {
       const L = lines.find(L => L.paths.some(pa => project(pa, xy(b.lat, b.lon)).dist < 60));
-      if (L) b.line = L.name;
+      if (L) { b.line = L.name; b.L = L; }
       return !!L;
     });
     if (!bridges.length) {
@@ -390,6 +416,7 @@ async function start(lat, lon) {
     }
     bridges.sort((a, b) => measure(a).dist - measure(b).dist);
     bridges = bridges.slice(0, 60);
+    labelBridges();
     const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
     choose(same > 0 ? same : 0);
     clearInterval(timer);
@@ -454,8 +481,6 @@ $('nextb').onclick = () => choose((pick + 1) % bridges.length);
 const RANGES = [400, 600, 800, 1000];
 let LIST_RANGE = 600;
 try { const v = +localStorage.getItem('range'); if (RANGES.includes(v)) LIST_RANGE = v; } catch {}
-const listLabel = () => `All bridges within ${LIST_RANGE} m`;
-$('listb').textContent = listLabel();
 function renderRanges() {
   $('ranges').innerHTML = RANGES.map(r => `<button data-r="${r}" aria-pressed="${r === LIST_RANGE}">${r} m</button>`).join('');
 }
@@ -466,30 +491,37 @@ $('ranges').onclick = e => {
   try { localStorage.setItem('range', LIST_RANGE); } catch {}
   renderPicker();
 };
+let pickerKey = '';
 function renderPicker() {
-  renderRanges();
+  if (!bridges.length || !here) return;
+  $('picker').hidden = false;
   const rows = bridges.map((b, i) => ({ b, i, ...measure(b) }));
   let near = rows.filter(r => r.dist <= LIST_RANGE);
-  $('pnote').textContent = near.length ? `${near.length} bridge${near.length > 1 ? 's' : ''} over the railway within ${LIST_RANGE} m. Tap one to see its trains.`
+  const note = near.length ? `${near.length} bridge${near.length > 1 ? 's' : ''} over the railway within ${LIST_RANGE} m. Tap a bridge to see its trains.`
     : `No bridges within ${LIST_RANGE} m. The nearest ones are below.`;
   if (!near.length) near = rows.slice(0, 3);
-  $('blist').innerHTML = near.map(r => `<li><button data-i="${r.i}"${r.i === pick ? ' aria-current="true"' : ''}>
-    <span class="bn">${esc(r.b.name)}${r.i === pick ? ' <em>showing</em>' : ''}</span>
-    <span class="bm">${r.dist < 35 ? 'You\'re on it' : Math.round(r.dist / 10) * 10 + ' m ' + DIRS[Math.round(r.bearing / 45) % 8]}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
-  </button></li>`).join('');
+  const html = near.map(r => `<li${r.i === pick ? ' class="sel"' : ''}>
+    <button data-i="${r.i}"${r.i === pick ? ' aria-current="true"' : ''}>
+      ${r.i === pick ? '<span class="tag">Selected</span>' : ''}
+      <span class="bn">${esc(r.b.label || r.b.name)}</span>
+      <span class="bm">${r.dist < 35 ? 'You\'re on it' : Math.round(r.dist / 10) * 10 + ' m ' + DIRS[Math.round(r.bearing / 45) % 8]}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
+    </button>
+    <a class="map" href="${esc(mapUrl(r.b))}" target="_blank" rel="noopener">Map</a>
+  </li>`).join('');
+  // Only redraw when something visible changed, so taps aren't lost mid-redraw.
+  const key = LIST_RANGE + note + html;
+  if (key === pickerKey) return;
+  pickerKey = key;
+  renderRanges();
+  $('pnote').textContent = note;
+  $('ptitle').textContent = `Bridges within ${LIST_RANGE} m`;
+  $('blist').innerHTML = html;
 }
-$('listb').onclick = () => {
-  const open = $('picker').hidden;
-  $('picker').hidden = !open;
-  $('listb').textContent = open ? 'Hide list' : listLabel();
-  if (open) { renderPicker(); $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-};
+$('tolist').onclick = () => $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' });
 $('blist').onclick = e => {
   const btn = e.target.closest('button[data-i]');
   if (!btn) return;
   choose(+btn.dataset.i);
-  $('picker').hidden = true;
-  $('listb').textContent = listLabel();
   scrollTo({ top: 0, behavior: 'smooth' });
 };
 
