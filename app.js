@@ -30,7 +30,7 @@ function project(path, p) {            // -> {dist, chain}
     let t = L2 ? ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2 : 0;
     t = Math.max(0, Math.min(1, t));
     const d = Math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy));
-    if (d < best.dist) best = { dist: d, chain: cum[i - 1] + t * Math.sqrt(L2) };
+    if (d < best.dist) best = { dist: d, chain: cum[i - 1] + t * Math.sqrt(L2), ang: (Math.atan2(dy, dx) * 180 / Math.PI + 180) % 180 };
   }
   return best;
 }
@@ -58,16 +58,17 @@ async function nearbyLines(lat, lon) {
 }
 
 async function lineData(id) {
-  const key = 'seq:' + id;
+  const key = 'seq3:' + id;
   let raw = cached(key, 7 * 864e5);
   if (!raw) {
     const r = await get(`/Line/${id}/Route/Sequence/outbound`);
     raw = {
       name: (r.lineName || id),
       lineStrings: r.lineStrings || [],
-      seqs: (r.stopPointSequences || []).map(s => s.stopPoint.map(p => p.id || p.stationId)),
-      stations: Object.fromEntries((r.stopPointSequences || []).flatMap(s => s.stopPoint)
-        .concat(r.stations || []).map(p => [p.id || p.stationId, { name: (p.name || '').replace(/ Rail Station$/, ''), lat: p.lat, lon: p.lon }]))
+      // Full end-to-end routes first (branch pieces alone miss e.g. Liverpool Street from the Chingford branch).
+      seqs: (r.orderedLineRoutes || []).map(o => o.naptanIds).concat((r.stopPointSequences || []).map(s => s.stopPoint.map(p => p.id || p.stationId))),
+      // Only the line's own station ids (910G…): TfL's interchange "HUB" ids have no train times.
+      stations: Object.fromEntries((r.stopPointSequences || []).flatMap(s => s.stopPoint).map(p => [p.id || p.stationId, { name: (p.name || '').replace(/ Rail Station$/, ''), lat: p.lat, lon: p.lon }]))
     };
     store(key, raw);
   }
@@ -117,12 +118,13 @@ function heading(spot, S, D) {
 }
 
 let fetchErrors = 0, rawCount = 0;
+const tidy = n => n.replace(/ (Rail|Overground) Station$/, '').replace(/^London /, '');
 async function arrivals(stationId, lineId) {
   let list = [], ok = false;
   try {
     const r = await get(`/StopPoint/${stationId}/Arrivals`);
     list = r.filter(a => a.lineId === lineId).map(a => ({
-      vid: a.vehicleId || '', dest: a.destinationNaptanId, destName: a.destinationName || a.towards || '',
+      vid: a.vehicleId || '', dest: a.destinationNaptanId, destName: tidy(a.destinationName || a.towards || ''),
       t: Date.parse(a.expectedArrival)
     }));
     ok = true;
@@ -131,7 +133,7 @@ async function arrivals(stationId, lineId) {
     try {
       const r = await get(`/StopPoint/${stationId}/ArrivalDepartures?lineIds=${lineId}`);
       list = r.map(a => ({
-        vid: '', dest: a.destinationNaptanId, destName: a.destinationName || '',
+        vid: '', dest: a.destinationNaptanId, destName: tidy(a.destinationName || ''),
         t: Date.parse(a.estimatedTimeOfArrival || a.scheduledTimeOfArrival || a.estimatedTimeOfDeparture || a.scheduledTimeOfDeparture)
       }));
       ok = true;
@@ -283,7 +285,7 @@ function showMsg(html, buttons = true) {
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
 async function osmBridges(lat, lon) {
-  const key = `br:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const key = `br2:${lat.toFixed(3)},${lon.toFixed(3)}`;
   const hit = cached(key, 30 * 864e5);
   if (hit) return hit;
   const q = `[out:json][timeout:25];(way(around:2000,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
@@ -312,7 +314,9 @@ async function osmBridges(lat, lon) {
       const x = cross(g[i - 1], g[i], rg[j - 1], rg[j]);
       if (!x) continue;
       const foot = /footway|path|cycleway|pedestrian|steps/.test(tags.highway);
-      found.push({ lon: x[0], lat: x[1], name: tags.name || tags['bridge:name'] || (foot ? 'Footbridge' : 'Road bridge'), named: !!(tags.name || tags['bridge:name']), foot });
+      const [ra, rb] = [xy(rg[j - 1][1], rg[j - 1][0]), xy(rg[j][1], rg[j][0])];
+      const railAng = (Math.atan2(rb[1] - ra[1], rb[0] - ra[0]) * 180 / Math.PI + 180) % 180;
+      found.push({ lon: x[0], lat: x[1], railAng, name: tags.name || tags['bridge:name'] || (foot ? 'Footbridge' : 'Road bridge'), named: !!(tags.name || tags['bridge:name']), foot });
     }
   // One entry per bridge: pavements and carriageways often cross side by side.
   const out = [];
@@ -404,7 +408,14 @@ async function start(lat, lon) {
     const osm = await osmBridges(lat, lon);
     // Keep only bridges over lines TfL has trains for.
     bridges = (osm || []).filter(b => {
-      const L = lines.find(L => L.paths.some(pa => project(pa, xy(b.lat, b.lon)).dist < 60));
+      // TfL's track shapes are rough straight lines between stations, so allow some distance,
+      // but the railway the bridge crosses must run roughly the same way as the TfL line there.
+      let L = null, bestD = Infinity;
+      for (const line of lines) for (const pa of line.paths) {
+        const pr = project(pa, xy(b.lat, b.lon));
+        const turn = b.railAng == null ? 0 : Math.abs(((pr.ang - b.railAng) % 180 + 270) % 180 - 90);
+        if (pr.dist < 250 && turn < 35 && pr.dist < bestD) { bestD = pr.dist; L = line; }
+      }
       if (L) { b.line = L.name; b.L = L; }
       return !!L;
     });
