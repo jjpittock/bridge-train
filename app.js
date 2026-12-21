@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-21T17:18:51Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-21T18:20:26Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -303,13 +303,42 @@ function showMsg(html, buttons = true) {
 }
 
 // ---------- bridges from OpenStreetMap ----------
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// Public servers are often busy: each is tried twice, with a time limit. (Others tested were broken.)
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+// Built-in map for the area around Walthamstow (places.json), so it loads instantly there.
+const BUILTIN = { s: 51.552, w: -0.075, n: 51.628, e: 0.035 };
+let forceLive = false;
+async function builtinPlaces(lat, lon) {
+  if (forceLive || lat < BUILTIN.s || lat > BUILTIN.n || lon < BUILTIN.w || lon > BUILTIN.e) return null;
+  try {
+    const d = await (await fetch('places.json?v=' + encodeURIComponent(BUILD))).json();
+    mapInfo = `Map: built-in Walthamstow map, ${d.places.length} places by any railway (OpenStreetMap, ${d.date}).`;
+    return d.places;
+  } catch { return null; }
+}
+// Saved live maps, reused anywhere within 300 m of where they were fetched.
+function savedMap(lat, lon, maxAge) {
+  try {
+    const p = xy(lat, lon);
+    return (JSON.parse(localStorage.getItem('maps6')) || []).find(m => Date.now() - m.t < maxAge &&
+      Math.hypot(...[0, 1].map(k => xy(m.lat, m.lon)[k] - p[k])) < 300);
+  } catch { return null; }
+}
+function saveMap(lat, lon, list, info) {
+  try {
+    const all = (JSON.parse(localStorage.getItem('maps6')) || []).slice(0, 5);
+    localStorage.setItem('maps6', JSON.stringify([{ lat, lon, t: Date.now(), list, info }, ...all]));
+  } catch {}
+}
 let mapInfo = '';   // shown under the bridge list, to help spot map problems
 
 async function osmBridges(lat, lon, progress = () => {}) {
-  const key = `br5:${lat.toFixed(3)},${lon.toFixed(3)}`;
-  const hit = cached(key, 3 * 864e5);
+  const live = forceLive;   // set by Reload bridge map, for this one load only
+  const built = await builtinPlaces(lat, lon);
+  forceLive = false;
+  if (built) return built;
+  const hit = !live && savedMap(lat, lon, 7 * 864e5);
   if (hit) { mapInfo = hit.info + ' (saved copy)'; return hit.list; }
   // 1300 m covers the largest list range (1000 m) plus walking slack.
   // Roads over a railway are mapped two ways: the road as a bridge, or the railway as a short
@@ -322,7 +351,7 @@ async function osmBridges(lat, lon, progress = () => {}) {
   for (const [n, url] of OVERPASS.entries()) {
     if (n) progress(`Server busy, trying another (${n + 1} of ${OVERPASS.length})…`);
     try {
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) });
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout?.(30000) });
       if (!r.ok) continue;
       const d = await r.json();
       // A busy server can answer "200 OK" with a timeout remark and only part of the data: try the next one.
@@ -331,7 +360,13 @@ async function osmBridges(lat, lon, progress = () => {}) {
       data = d; server = new URL(url).hostname; break;
     } catch {}
   }
-  if (!data) { mapInfo = 'Bridge map unavailable right now (OpenStreetMap servers busy). Tap Reload bridge map to try again.'; return null; }
+  if (!data) {
+    // All servers failed: an old saved map is far better than none.
+    const old = savedMap(lat, lon, Infinity);
+    if (old) { mapInfo = old.info + ' (older saved copy; servers busy)'; return old.list; }
+    mapInfo = 'Bridge map unavailable right now (OpenStreetMap servers busy). Tap Reload bridge map to try again.';
+    return null;
+  }
   const SHORT_TUNNEL = 120;   // metres: shorter "tunnels" are really wide road bridges
   const len = g => g.reduce((s, p, i) => i ? s + Math.hypot(...[0, 1].map(k => xy(p[1], p[0])[k] - xy(g[i - 1][1], g[i - 1][0])[k])) : 0, 0);
   const rails = [], decks = [], levels = [];
@@ -395,7 +430,7 @@ async function osmBridges(lat, lon, progress = () => {}) {
   }
   const info = `Map: ${rails.length} railway pieces (${rails.filter(r => r.cover).length} short tunnels), ${decks.filter(d => d.bridge).length} bridges of any kind, ${levels.length} level crossings, ${out.length} places by the railway (from ${server}).`;
   mapInfo = info;
-  store(key, { list: out, info });
+  saveMap(lat, lon, out, info);
   return out;
 }
 
@@ -643,6 +678,8 @@ function renderPicker() {
   $('blist').innerHTML = html;
 }
 $('remap').onclick = () => {
+  // Fetch a fresh live map (skipping the built-in one and saved copies).
+  forceLive = true;
   try { Object.keys(localStorage).filter(k => k.startsWith('br')).forEach(k => localStorage.removeItem(k)); } catch {}
   mapInfo = 'Reloading bridge map…'; pickerKey = ''; renderPicker();
   if (TEST.length === 2 && TEST.every(n => isFinite(n) && n !== 0)) start(TEST[0], TEST[1]); else locate();
