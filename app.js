@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-19T16:59:05Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-21T17:18:51Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -202,7 +202,15 @@ async function refresh() {
 const fmt = s => s < 60 ? `${Math.max(0, Math.round(s))}s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
-const heroLabel = () => { const b = bridges[pick]; return 'Next train under ' + (b?.named ? b.name : 'this bridge'); };
+const KINDS = {
+  over:    { tag: 'Bridge over the railway',     next: 'under', look: 'Look down!' },
+  under:   { tag: 'Railway bridge overhead',     next: 'over',  look: 'Look up!' },
+  level:   { tag: 'Level crossing',              next: 'across', look: 'Here it comes!' },
+  station: { tag: 'Station platform (touch in)', next: 'into',  look: 'Here it comes!' },
+  line:    { tag: 'Nearest point on the line',   next: 'past',  look: 'Here it comes!' },
+};
+const kindOf = b => KINDS[b?.kind] || KINDS.over;
+const heroLabel = () => { const b = bridges[pick], k = kindOf(b); return `Next train ${k.next} ` + (b?.named ? b.name : 'this spot'); };
 function render() {
   if (!spot) return;
   const now = Date.now();
@@ -230,7 +238,7 @@ function render() {
   hero.hidden = false;
   const passing = secs < 8;
   hero.classList.toggle('now', passing);
-  $('lbl').textContent = passing ? 'Look down!' : heroLabel();
+  $('lbl').textContent = passing ? kindOf(bridges[pick]).look : heroLabel();
   $('count').textContent = passing ? 'NOW' : fmt(secs);
   $('dir').textContent = 'Towards ' + n.destName;
   $('sub').textContent = n.from ? `Coming from the ${n.from} side` : '';
@@ -300,12 +308,16 @@ const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.p
 let mapInfo = '';   // shown under the bridge list, to help spot map problems
 
 async function osmBridges(lat, lon, progress = () => {}) {
-  const key = `br3:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const key = `br5:${lat.toFixed(3)},${lon.toFixed(3)}`;
   const hit = cached(key, 3 * 864e5);
   if (hit) { mapInfo = hit.info + ' (saved copy)'; return hit.list; }
   // 1300 m covers the largest list range (1000 m) plus walking slack.
-  const q = `[out:json][timeout:40];(way(around:1300,${lat},${lon})[railway=rail][tunnel!~"yes"];` +
-            `way(around:1300,${lat},${lon})[highway][bridge][bridge!=no];);out geom;`;
+  // Roads over a railway are mapped two ways: the road as a bridge, or the railway as a short
+  // "tunnel" under a wide road (e.g. Orford Road, Walthamstow). Fetch roads near rail tunnels too.
+  // Also roads and paths under railway bridges (the train goes over you), and level crossings.
+  const q = `[out:json][timeout:40];way(around:1300,${lat},${lon})[railway=rail]->.r;way.r[tunnel=yes]->.t;way.r[bridge][bridge!=no]->.rb;` +
+            `(way.r;way(around:1300,${lat},${lon})[highway][bridge][bridge!=no];way(around.t:25)[highway][tunnel!~"yes"];` +
+            `way(around.rb:25)[highway][tunnel!~"yes"];node(around:1300,${lat},${lon})[railway~"^(level_crossing|crossing)$"];);out geom;`;
   let data = null, server = '';
   for (const [n, url] of OVERPASS.entries()) {
     if (n) progress(`Server busy, trying another (${n + 1} of ${OVERPASS.length})…`);
@@ -320,13 +332,26 @@ async function osmBridges(lat, lon, progress = () => {}) {
     } catch {}
   }
   if (!data) { mapInfo = 'Bridge map unavailable right now (OpenStreetMap servers busy). Tap Reload bridge map to try again.'; return null; }
-  const rails = [], decks = [];
+  const SHORT_TUNNEL = 120;   // metres: shorter "tunnels" are really wide road bridges
+  const len = g => g.reduce((s, p, i) => i ? s + Math.hypot(...[0, 1].map(k => xy(p[1], p[0])[k] - xy(g[i - 1][1], g[i - 1][0])[k])) : 0, 0);
+  const rails = [], decks = [], levels = [];
   for (const w of data.elements || []) {
+    const t = w.tags || {};
+    if (w.type === 'node') { if (w.lat != null) levels.push({ lat: w.lat, lon: w.lon, foot: t.railway === 'crossing' }); continue; }
     if (!w.geometry) continue;
     const g = w.geometry.map(n => [n.lon, n.lat]);
-    if (w.tags?.railway === 'rail') rails.push(g); else decks.push({ g, tags: w.tags || {} });
+    // Layers decide who is on top: bridges count as 1, tunnels as -1 unless a layer is given.
+    if (t.railway === 'rail') {
+      const tunnel = t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.covered === 'yes';
+      const raised = !!t.bridge && t.bridge !== 'no';
+      if (tunnel && len(g) > SHORT_TUNNEL) continue;             // a real tunnel: nothing to see
+      rails.push({ g, cover: tunnel, layer: isFinite(+t.layer) && t.layer != null ? +t.layer : tunnel ? -1 : raised ? 1 : 0 });
+    } else if (t.highway && t.tunnel !== 'yes') {
+      const bridge = !!t.bridge && t.bridge !== 'no';
+      decks.push({ g, tags: t, bridge, layer: isFinite(+t.layer) && t.layer != null ? +t.layer : bridge ? 1 : 0 });
+    }
   }
-  // A bridge over the railway is where a bridge way crosses a railway way.
+  // Places where a road or path crosses the railway, above or below it.
   const found = [];
   const cross = (a, b, c, d) => {
     const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0];
@@ -334,22 +359,41 @@ async function osmBridges(lat, lon, progress = () => {}) {
     const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null;
   };
-  for (const { g, tags } of decks) for (const rg of rails)
+  const railAngAt = (a, b) => { const [p, q] = [xy(a[1], a[0]), xy(b[1], b[0])]; return (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 180) % 180; };
+  for (const { g, tags, bridge, layer } of decks) for (const { g: rg, cover, layer: rl } of rails) {
+    // Road above the railway (a bridge, or a road over a short railway "tunnel"): you look down on the train.
+    // Road below the railway (under a railway bridge): the train goes over you.
+    // Same level: a level crossing, which comes from the crossing nodes instead.
+    const kind = cover || layer > rl ? 'over' : layer < rl ? 'under' : null;
+    if (!kind) continue;
     for (let i = 1; i < g.length; i++) for (let j = 1; j < rg.length; j++) {
       const x = cross(g[i - 1], g[i], rg[j - 1], rg[j]);
       if (!x) continue;
-      const foot = /footway|path|cycleway|pedestrian|steps/.test(tags.highway);
-      const [ra, rb] = [xy(rg[j - 1][1], rg[j - 1][0]), xy(rg[j][1], rg[j][0])];
-      const railAng = (Math.atan2(rb[1] - ra[1], rb[0] - ra[0]) * 180 / Math.PI + 180) % 180;
-      found.push({ lon: x[0], lat: x[1], railAng, name: tags.name || tags['bridge:name'] || (foot ? 'Footbridge' : 'Road bridge'), named: !!(tags.name || tags['bridge:name']), foot });
+      const foot = /footway|path|cycleway|pedestrian|steps|bridleway/.test(tags.highway);
+      const railAng = railAngAt(rg[j - 1], rg[j]);
+      const name = tags.name || (kind === 'over' && tags['bridge:name']);
+      const fallback = kind === 'over' ? (foot ? 'Footbridge' : 'Road bridge') : (foot ? 'Path under the railway' : 'Road under the railway');
+      found.push({ lon: x[0], lat: x[1], railAng, kind, name: name || fallback, named: !!name, foot });
     }
-  // One entry per bridge: pavements and carriageways often cross side by side.
+  }
+  // Level crossings: take the railway's direction from the nearest track.
+  for (const c of levels) {
+    let best = null;
+    const p = xy(c.lat, c.lon);
+    for (const { g: rg } of rails) for (let j = 1; j < rg.length; j++) {
+      const a = xy(rg[j - 1][1], rg[j - 1][0]), b = xy(rg[j][1], rg[j][0]);
+      const d = Math.min(Math.hypot(p[0] - a[0], p[1] - a[1]), Math.hypot(p[0] - b[0], p[1] - b[1]));
+      if (!best || d < best.d) best = { d, ang: railAngAt(rg[j - 1], rg[j]) };
+    }
+    if (best && best.d < 300) found.push({ lat: c.lat, lon: c.lon, railAng: best.ang, kind: 'level', name: c.foot ? 'Foot crossing' : 'Level crossing', named: false });
+  }
+  // One entry per place: pavements and carriageways often cross side by side.
   const out = [];
   for (const b of found.sort((a, b) => b.named - a.named)) {
     const p = xy(b.lat, b.lon);
-    if (!out.some(o => { const q = xy(o.lat, o.lon); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 45; })) out.push(b);
+    if (!out.some(o => { const q = xy(o.lat, o.lon); return o.kind === b.kind && Math.hypot(p[0] - q[0], p[1] - q[1]) < 45; })) out.push(b);
   }
-  const info = `Map: ${rails.length} railway pieces, ${decks.length} bridges of any kind, ${out.length} cross the railway (from ${server}).`;
+  const info = `Map: ${rails.length} railway pieces (${rails.filter(r => r.cover).length} short tunnels), ${decks.filter(d => d.bridge).length} bridges of any kind, ${levels.length} level crossings, ${out.length} places by the railway (from ${server}).`;
   mapInfo = info;
   store(key, { list: out, info });
   return out;
@@ -370,6 +414,7 @@ function renderBridge() {
   const { dist, bearing } = measure(b);
   $('bridge').hidden = false;
   $('bname').textContent = b.label || b.name;
+  $('bkind').textContent = 'Selected · ' + kindOf(b).tag;
   $('walk').href = walkUrl(b);
   const onIt = dist < 35;
   $('arrow').style.display = onIt ? 'none' : '';
@@ -476,12 +521,20 @@ async function start(lat, lon) {
       if (L) { b.line = L.name; b.L = L; }
       return !!L;
     });
-    if (osm) mapInfo += ` ${bridges.length} over Overground lines.`;
-    if (!bridges.length) {
+    if (osm) mapInfo += ` ${bridges.length} on Overground lines.`;
+    // Station platforms are good places to watch too (you'll need to touch in).
+    const seen = new Set();
+    for (const L of lines) for (const [id, st] of Object.entries(L.stations)) {
+      if (st.lat == null || seen.has(id)) continue;
+      seen.add(id);
+      const b = { lat: st.lat, lon: st.lon, kind: 'station', name: `${st.name} station`, named: true, line: L.name, L };
+      if (measure(b).dist <= 1300) bridges.push(b);
+    }
+    if (!bridges.some(b => b.kind !== 'station')) {
       const s = findSpot(lines, xy(lat, lon));
       if (!s) { showMsg('Couldn\'t match your position to a railway line.'); return; }
       const pt = pointAt(s.path, s.chain);
-      bridges = [{ ...pt, name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' }];
+      bridges.unshift({ ...pt, kind: 'line', name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' });
     }
     bridges.sort((a, b) => measure(a).dist - measure(b).dist);
     bridges = bridges.slice(0, 60);
@@ -567,14 +620,15 @@ function renderPicker() {
   $('picker').hidden = false;
   const rows = bridges.map((b, i) => ({ b, i, ...measure(b) }));
   let near = rows.filter(r => r.dist <= LIST_RANGE);
-  const note = near.length ? `${near.length} bridge${near.length > 1 ? 's' : ''} over the railway within ${LIST_RANGE} m. Tap a bridge to see its trains.`
-    : `No bridges within ${LIST_RANGE} m. The nearest ones are below.`;
+  const note = near.length ? `${near.length} place${near.length > 1 ? 's' : ''} to watch trains within ${LIST_RANGE} m: bridges, railway bridges overhead, level crossings and stations. Tap one to see its trains.`
+    : `Nothing within ${LIST_RANGE} m. The nearest places are below.`;
   if (!near.length) near = rows.slice(0, 3);
   const html = near.map(r => `<li${r.i === pick ? ' class="sel"' : ''}>
     <button data-i="${r.i}"${r.i === pick ? ' aria-current="true"' : ''}>
       ${r.i === pick ? '<span class="tag">Selected</span>' : ''}
       <span class="bn">${esc(r.b.label || r.b.name)}</span>
       <span class="bm">${r.dist < 35 ? 'You\'re on it' : Math.round(r.dist / 10) * 10 + ' m ' + DIRS[Math.round(r.bearing / 45) % 8]}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
+      <span class="bk k-${esc(r.b.kind || 'over')}">${esc(kindOf(r.b).tag)}</span>
     </button>
     <a class="map" href="${esc(mapUrl(r.b))}" target="_blank" rel="noopener">Map</a>
   </li>`).join('');
@@ -585,7 +639,7 @@ function renderPicker() {
   renderRanges();
   $('pnote').textContent = note;
   $('mapinfo').textContent = mapInfo;
-  $('ptitle').textContent = `Bridges within ${LIST_RANGE} m`;
+  $('ptitle').textContent = `Places to watch within ${LIST_RANGE} m`;
   $('blist').innerHTML = html;
 }
 $('remap').onclick = () => {

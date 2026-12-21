@@ -64,6 +64,8 @@ h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em
 #blist .tag{align-self:flex-start;font-size:12px;font-weight:600;background:var(--line);color:#14161a;border-radius:6px;padding:1px 6px;margin-bottom:2px}
 #blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:none;color:var(--ink);border-radius:0;min-height:56px;height:auto}
 #blist .bn{font-weight:600;font-size:17px}
+#blist .bk{font-size:12px;font-weight:600;margin-top:2px;color:var(--ink);opacity:.85}
+#blist .k-under{color:#7cc4ff}#blist .k-level{color:#ffd23f}#blist .k-station{color:#c9b6ff}
 #blist .bm{color:var(--dim);font-size:14px}
 #hero{background:var(--line);color:#14161a;border-radius:22px;padding:22px 22px 20px;position:relative;overflow:hidden;transition:background .3s}
 #hero.now{background:var(--hot);animation:pulse 1s infinite}
@@ -109,7 +111,7 @@ footer a{color:var(--dim)}
    <g id="arrow"><path d="M50 10 L72 62 L50 52 L28 62 Z" fill="var(--line)"/></g>
    <path id="tick" d="M30 52 L44 66 L72 36" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" style="display:none"/></svg>
   <div>
-   <div class="eyebrow">Selected bridge</div>
+   <div class="eyebrow" id="bkind">Selected</div>
    <div id="bname"></div>
    <div id="bdist"></div>
    <div id="bdir"></div>
@@ -143,12 +145,12 @@ footer a{color:var(--dim)}
  </div>
 
  <footer>
-  Estimates from TfL live arrival predictions for London Overground, worked out for the bridge shown. Bridges come from OpenStreetMap. Usually right to within about 30 seconds. Freight trains and Greater Anglia trains aren't in TfL's data.
+  Estimates from TfL live arrival predictions for London Overground, worked out for the place shown. Bridges and crossings come from OpenStreetMap. Usually right to within about 30 seconds. Freight trains and Greater Anglia trains aren't in TfL's data.
   <span id="upd"></span>
   <div id="ver"></div>
  </footer>
 </main>
 
-<script src="app.js?v=20261219165905"></script>
+<script src="app.js?v=20261221171851"></script>
 </body>
 </html>
