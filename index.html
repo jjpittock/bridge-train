@@ -53,20 +53,34 @@ h1{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em
 .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0 10px}
 .seg button{min-height:44px;padding:0;font-size:15px;background:#2a2e35;color:var(--ink)}
 .seg button[aria-pressed=true]{background:var(--line);color:#14161a}
+.plist li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0;padding:0;background:#2a2e35;border-radius:12px;align-items:stretch;overflow:hidden}
+.plist li.sel{outline:2px solid var(--line);background:#30343c}
+.plist li.fav{outline:2px solid #ffd23f}
+.plist li.fav.sel{outline:3px solid #ffd23f;background:#30343c}
+.plist li.away{opacity:.75}
+.plist .pick{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:none;color:var(--ink);border-radius:0;min-height:56px;height:auto}
+.plist .pick:disabled{cursor:default}
+.plist .tags{display:flex;gap:6px;flex-wrap:wrap}
+.plist .tags:empty{display:none}
+.plist .tag{font-size:12px;font-weight:600;background:var(--line);color:#14161a;border-radius:6px;padding:1px 6px;margin-bottom:2px}
+.plist .ftag{background:#ffd23f}
+.plist .bn{font-weight:600;font-size:17px}
+.plist .bm{color:var(--dim);font-size:14px}
+.plist .bk{font-size:12px;font-weight:600;margin-top:2px;color:var(--ink);opacity:.85}
+.plist .k-under{color:#7cc4ff}.plist .k-level{color:#ffd23f}.plist .k-station{color:#c9b6ff}
+.plist .star{min-width:52px;padding:0;background:none;color:#ffd23f;font-size:24px;border-radius:0;border-left:1px solid #3a3f47}
+.plist .map{display:flex;align-items:center;padding:0 14px;color:var(--line);font-weight:600;text-decoration:none;border-left:1px solid #3a3f47;min-width:60px;justify-content:center}
+.plist .star[aria-pressed=false]{color:var(--dim);font-size:26px}
+#flist:empty{display:none}
+#fnote{color:var(--dim);font-size:14px;margin:0 0 10px}
+#picker h2.gap{margin-top:22px}
+#favb[aria-pressed=true]{color:#ffd23f;border-color:#ffd23f}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#14161a;font-weight:600;padding:12px 16px;border-radius:12px;max-width:calc(100% - 32px);box-shadow:0 6px 24px rgba(0,0,0,.4);z-index:9}
 #mapinfo{color:var(--dim);font-size:12px;margin:12px 0 8px}
 #remap{min-height:40px;font-size:14px;padding:0 12px}
 #pnote{color:var(--dim);font-size:14px;margin:0 0 12px}
 .eyebrow{color:var(--dim);font-size:13px}
 .btn{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:12px;border:1px solid #3a3f47;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
-#blist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;padding:0;background:#2a2e35;border-radius:12px;align-items:stretch;overflow:hidden}
-#blist li.sel{outline:2px solid var(--line);background:#30343c}
-#blist .map{display:flex;align-items:center;padding:0 16px;color:var(--line);font-weight:600;text-decoration:none;border-left:1px solid #3a3f47;min-width:64px;justify-content:center}
-#blist .tag{align-self:flex-start;font-size:12px;font-weight:600;background:var(--line);color:#14161a;border-radius:6px;padding:1px 6px;margin-bottom:2px}
-#blist button{width:100%;text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:none;color:var(--ink);border-radius:0;min-height:56px;height:auto}
-#blist .bn{font-weight:600;font-size:17px}
-#blist .bk{font-size:12px;font-weight:600;margin-top:2px;color:var(--ink);opacity:.85}
-#blist .k-under{color:#7cc4ff}#blist .k-level{color:#ffd23f}#blist .k-station{color:#c9b6ff}
-#blist .bm{color:var(--dim);font-size:14px}
 #hero{background:var(--line);color:#14161a;border-radius:22px;padding:22px 22px 20px;position:relative;overflow:hidden;transition:background .3s}
 #hero.now{background:var(--hot);animation:pulse 1s infinite}
 @keyframes pulse{50%{filter:brightness(1.15)}}
@@ -115,7 +129,7 @@ footer a{color:var(--dim)}
    <div id="bname"></div>
    <div id="bdist"></div>
    <div id="bdir"></div>
-   <div class="row"><a class="btn" id="walk" target="_blank" rel="noopener">Walking directions</a><button class="ghost" id="tolist">List of bridges</button><button class="ghost" id="nextb">Next nearest</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
+   <div class="row"><button class="ghost" id="favb" aria-pressed="false">☆ Add to favourites</button><a class="btn" id="walk" target="_blank" rel="noopener">Walking directions</a><button class="ghost" id="tolist">List of bridges</button><button class="ghost" id="nextb">Next nearest</button><button class="ghost" id="compass" hidden>Turn on compass</button></div>
   </div>
  </section>
 
@@ -131,10 +145,13 @@ footer a{color:var(--dim)}
  <ol id="list"></ol>
 
  <section id="picker" hidden>
-  <h2 id="ptitle">Bridges near you</h2>
+  <h2>Your favourites</h2>
+  <p id="fnote"></p>
+  <ol id="flist" class="plist"></ol>
+  <h2 id="ptitle" class="gap">Places to watch</h2>
   <div class="seg" id="ranges" role="group" aria-label="How far to look"></div>
   <p id="pnote"></p>
-  <ol id="blist"></ol>
+  <ol id="blist" class="plist"></ol>
   <p id="mapinfo"></p>
   <button class="ghost" id="remap">Reload bridge map</button>
  </section>
@@ -150,7 +167,8 @@ footer a{color:var(--dim)}
   <div id="ver"></div>
  </footer>
 </main>
+<div id="toast" role="status" hidden></div>
 
-<script src="app.js?v=20261221182026"></script>
+<script src="app.js?v=20261221183440"></script>
 </body>
 </html>

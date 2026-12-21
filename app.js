@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-21T18:20:26Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-21T18:34:40Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -449,7 +449,9 @@ function renderBridge() {
   const { dist, bearing } = measure(b);
   $('bridge').hidden = false;
   $('bname').textContent = b.label || b.name;
-  $('bkind').textContent = 'Selected · ' + kindOf(b).tag;
+  $('bkind').textContent = (isFav(b) ? '★ Favourite · ' : 'Selected · ') + kindOf(b).tag;
+  $('favb').textContent = isFav(b) ? '★ Favourite' : '☆ Add to favourites';
+  $('favb').setAttribute('aria-pressed', isFav(b));
   $('walk').href = walkUrl(b);
   const onIt = dist < 35;
   $('arrow').style.display = onIt ? 'none' : '';
@@ -572,7 +574,9 @@ async function start(lat, lon) {
       bridges.unshift({ ...pt, kind: 'line', name: osm ? 'Nearest point on the line' : 'Nearest point on the line (bridge map unavailable)' });
     }
     bridges.sort((a, b) => measure(a).dist - measure(b).dist);
+    const keep = bridges.filter(isFav);   // favourites stay even if far down the list
     bridges = bridges.slice(0, 60);
+    for (const b of keep) if (!bridges.includes(b)) bridges.push(b);
     labelBridges();
     const same = prev && bridges.findIndex(b => b.name === prev.name && Math.abs(b.lat - prev.lat) < 1e-4);
     choose(same > 0 ? same : 0, true);
@@ -650,28 +654,64 @@ $('ranges').onclick = e => {
   renderPicker();
 };
 let pickerKey = '';
+// ---------- favourites (up to 3, kept on this phone) ----------
+const MAX_FAVS = 3;
+let favs = [];
+try { favs = JSON.parse(localStorage.getItem('favs')) || []; } catch {}
+const sameSpot = (a, b) => (a.kind || 'over') === (b.kind || 'over') &&
+  Math.hypot(...[0, 1].map(k => xy(a.lat, a.lon)[k] - xy(b.lat, b.lon)[k])) < 30;
+const favIndex = b => b ? favs.findIndex(f => sameSpot(f, b)) : -1;
+const isFav = b => favIndex(b) >= 0;
+function toggleFav(b) {
+  const i = favIndex(b);
+  if (i >= 0) favs.splice(i, 1);
+  else if (favs.length >= MAX_FAVS) { toast(`You can have up to ${MAX_FAVS} favourites. Tap ★ on one to remove it first.`); return; }
+  else { favs.push({ lat: b.lat, lon: b.lon, kind: b.kind || 'over', name: b.name, label: b.label || b.name, line: b.line || '' }); toast('Added to favourites'); }
+  try { localStorage.setItem('favs', JSON.stringify(favs)); } catch {}
+  pickerKey = ''; renderPicker(); renderBridge();
+}
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 3000);
+}
+
+function rowHtml(r) {
+  const fav = isFav(r.b), sel = r.i === pick && r.i >= 0, away = r.i < 0;
+  const where = away ? `${(r.dist / 1000).toFixed(1)} km away · open the app nearby to see its trains`
+    : r.dist < 35 ? 'You\'re on it' : `${r.dist < 1000 ? Math.round(r.dist / 10) * 10 + ' m' : (r.dist / 1000).toFixed(1) + ' km'} ${DIRS[Math.round(r.bearing / 45) % 8]}`;
+  return `<li class="${[sel && 'sel', fav && 'fav', away && 'away'].filter(Boolean).join(' ')}">
+    <button class="pick" ${away ? 'disabled' : `data-i="${r.i}"`}${sel ? ' aria-current="true"' : ''}>
+      <span class="tags">${fav ? '<span class="tag ftag">★ Favourite</span>' : ''}${sel ? '<span class="tag">Selected</span>' : ''}</span>
+      <span class="bn">${esc(r.b.label || r.b.name)}</span>
+      <span class="bm">${where}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
+      <span class="bk k-${esc(r.b.kind || 'over')}">${esc(kindOf(r.b).tag)}</span>
+    </button>
+    <button class="star" data-fav="${away ? 'f' + favIndex(r.b) : r.i}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}">${fav ? '★' : '☆'}</button>
+    <a class="map" href="${esc(mapUrl(r.b))}" target="_blank" rel="noopener">Map</a>
+  </li>`;
+}
+
 function renderPicker() {
   if (!bridges.length || !here) return;
   $('picker').hidden = false;
   const rows = bridges.map((b, i) => ({ b, i, ...measure(b) }));
-  let near = rows.filter(r => r.dist <= LIST_RANGE);
-  const note = near.length ? `${near.length} place${near.length > 1 ? 's' : ''} to watch trains within ${LIST_RANGE} m: bridges, railway bridges overhead, level crossings and stations. Tap one to see its trains.`
-    : `Nothing within ${LIST_RANGE} m. The nearest places are below.`;
-  if (!near.length) near = rows.slice(0, 3);
-  const html = near.map(r => `<li${r.i === pick ? ' class="sel"' : ''}>
-    <button data-i="${r.i}"${r.i === pick ? ' aria-current="true"' : ''}>
-      ${r.i === pick ? '<span class="tag">Selected</span>' : ''}
-      <span class="bn">${esc(r.b.label || r.b.name)}</span>
-      <span class="bm">${r.dist < 35 ? 'You\'re on it' : Math.round(r.dist / 10) * 10 + ' m ' + DIRS[Math.round(r.bearing / 45) % 8]}${r.b.line ? ' · ' + esc(r.b.line) + ' line' : ''}</span>
-      <span class="bk k-${esc(r.b.kind || 'over')}">${esc(kindOf(r.b).tag)}</span>
-    </button>
-    <a class="map" href="${esc(mapUrl(r.b))}" target="_blank" rel="noopener">Map</a>
-  </li>`).join('');
+  // Favourites first: from this area's list where possible, otherwise as saved (too far to load trains).
+  const favRows = favs.map(f => rows.find(r => sameSpot(r.b, f)) || { b: f, i: -1, ...measure(f) });
+  let near = rows.filter(r => r.dist <= LIST_RANGE && !isFav(r.b));
+  const note = near.length ? `${near.length} more place${near.length > 1 ? 's' : ''} to watch trains within ${LIST_RANGE} m: bridges, railway bridges overhead, level crossings and stations. Tap one to see its trains.`
+    : `Nothing else within ${LIST_RANGE} m. The nearest places are below.`;
+  if (!near.length) near = rows.filter(r => !isFav(r.b)).slice(0, 3);
+  const favHtml = favRows.map(rowHtml).join('');
+  const html = near.map(rowHtml).join('');
+  const fnote = favs.length ? `${favs.length} of ${MAX_FAVS}. Tap ★ to remove.` : `Tap ☆ on any place to keep it here (up to ${MAX_FAVS}).`;
   // Only redraw when something visible changed, so taps aren't lost mid-redraw.
-  const key = LIST_RANGE + note + html + mapInfo;
+  const key = LIST_RANGE + note + html + favHtml + mapInfo;
   if (key === pickerKey) return;
   pickerKey = key;
   renderRanges();
+  $('fnote').textContent = fnote;
+  $('flist').innerHTML = favHtml;
   $('pnote').textContent = note;
   $('mapinfo').textContent = mapInfo;
   $('ptitle').textContent = `Places to watch within ${LIST_RANGE} m`;
@@ -684,8 +724,15 @@ $('remap').onclick = () => {
   mapInfo = 'Reloading bridge map…'; pickerKey = ''; renderPicker();
   if (TEST.length === 2 && TEST.every(n => isFinite(n) && n !== 0)) start(TEST[0], TEST[1]); else locate();
 };
+$('favb').onclick = () => bridges[pick] && toggleFav(bridges[pick]);
 $('tolist').onclick = () => $('picker').scrollIntoView({ behavior: 'smooth', block: 'start' });
-$('blist').onclick = e => {
+$('picker').onclick = e => {
+  const star = e.target.closest('button[data-fav]');
+  if (star) {
+    const v = star.dataset.fav;
+    toggleFav(v[0] === 'f' ? favs[+v.slice(1)] : bridges[+v]);
+    return;
+  }
   const btn = e.target.closest('button[data-i]');
   if (!btn) return;
   choose(+btn.dataset.i);
