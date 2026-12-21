@@ -9,11 +9,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Bridge">
+<script>/* theme before first paint: children's theme unless Classic was chosen */
+try { document.documentElement.dataset.skin = localStorage.getItem('skin') || 'kids'; } catch (e) { document.documentElement.dataset.skin = 'kids'; }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#14161a;--panel:#1e2127;--ink:#f3f1ec;--dim:#9aa0a8;--line:#ee7c0e;--hot:#ff4d3d}
 *{box-sizing:border-box;min-width:0}
@@ -106,12 +108,70 @@ button:focus-visible{outline:3px solid var(--line);outline-offset:2px}
 footer{margin-top:auto;color:var(--dim);font-size:13px}
 #ver{margin-top:8px;font-size:12px;opacity:.7}
 footer a{color:var(--dim)}
+/* ===== Children's theme ("Choo-choo"): sky, grass, a smiling train ===== */
+:root[data-skin=kids]{--bg:#8fd8ff;--panel:#fff;--ink:#1b2a4a;--dim:#4a5b7a;--hot:#ff5a5f;--blue:#2b5cab}
+[data-skin=kids] body{font-family:Fredoka,system-ui,sans-serif}
+[data-skin=kids] main{position:relative}
+[data-skin=kids] h1,[data-skin=kids] #bname,[data-skin=kids] #bdist,[data-skin=kids] #steps h2,[data-skin=kids] #picker h2,[data-skin=kids] li b,[data-skin=kids] #count{font-family:Fredoka,system-ui,sans-serif}
+[data-skin=kids] h1{font-size:26px;color:var(--ink)}
+[data-skin=kids] header,[data-skin=kids] #testbar{position:relative;z-index:1}
+[data-skin=kids] #steps,[data-skin=kids] #bridge,[data-skin=kids] #picker,[data-skin=kids] .msg,[data-skin=kids] #hero{border-radius:28px;box-shadow:0 6px 0 var(--blue)}
+[data-skin=kids] #hero{background:#fff;color:var(--ink);padding:20px 20px 18px}
+[data-skin=kids] #hero .lbl{color:var(--blue);font-size:18px}
+[data-skin=kids] #count{color:#ff5a5f;font-size:clamp(96px,30vw,140px);font-weight:700;letter-spacing:-2px}
+[data-skin=kids] #hero.now{background:#ffd23f;animation:none}
+[data-skin=kids] #hero.now #count{color:var(--ink)}
+[data-skin=kids] #dir{font-size:21px}
+[data-skin=kids] #sub{color:var(--dim);opacity:1;font-size:16px}
+[data-skin=kids] #track{display:none}
+#blocks,#kidtrain,#sky{display:none}
+[data-skin=kids] #blocks{display:flex;gap:6px;margin:4px 0 12px}
+#blocks i{flex:1;height:14px;border-radius:7px;background:#e3eef8;transition:background .4s}
+#blocks i.on{background:#5bc26a}
+[data-skin=kids] #sky{display:block;position:absolute;top:-6px;right:0;left:0;height:120px;width:100%;pointer-events:none}
+[data-skin=kids] #kidtrain{display:block;width:100%;height:auto;margin:-6px 0 -10px}
+#kidtrain .engine{transition:transform 3s linear}
+#kidtrain.go .engine{transform:translateX(70px)}
+#kidtrain.go .puff{animation:puff 1s ease-out infinite}
+@keyframes puff{from{transform:translate(0,0);opacity:.95}to{transform:translate(-20px,-18px);opacity:0}}
+@media(prefers-reduced-motion:reduce){#kidtrain .engine{transition:none}#kidtrain.go .puff{animation:none}}
+[data-skin=kids] button{background:#ff5a5f;color:#fff;border-radius:999px;font-family:Fredoka,system-ui,sans-serif}
+[data-skin=kids] button.ghost{background:#fff;color:var(--blue);border:3px solid var(--blue)}
+[data-skin=kids] #sound[aria-pressed=true]{background:#ff5a5f;color:#fff;border-color:#fff}
+[data-skin=kids] .btn{border:3px solid var(--blue);color:var(--blue);border-radius:999px}
+[data-skin=kids] #favb[aria-pressed=true]{color:#8a5d00;border-color:#ffb800;background:#fff7d6}
+[data-skin=kids] #dial circle{stroke:#d6e6f5}
+[data-skin=kids] #steps .ic{border-color:#c9d9ea}
+[data-skin=kids] li{background:#fff;box-shadow:0 4px 0 #5bc26a;border-radius:20px}
+[data-skin=kids] .plist li{background:#f1f8ff;box-shadow:none;border-radius:18px}
+[data-skin=kids] .plist li.sel{background:#e3f0ff;outline-color:var(--blue)}
+[data-skin=kids] .plist li.fav{outline:3px solid #ffb800}
+[data-skin=kids] .plist .pick{background:none;color:var(--ink);border-radius:0}
+[data-skin=kids] .plist .star{background:none;color:#ffb800;border-radius:0;border-left-color:#d6e6f5}
+[data-skin=kids] .plist .star[aria-pressed=false]{color:#9fb3c8}
+[data-skin=kids] .plist .map{color:var(--blue);border-left-color:#d6e6f5}
+[data-skin=kids] .plist .tag{background:var(--blue);color:#fff}
+[data-skin=kids] .plist .ftag{background:#ffd23f;color:var(--ink)}
+[data-skin=kids] .plist .bk{color:var(--ink)}
+[data-skin=kids] .plist .k-under{color:#1d6fd1}[data-skin=kids] .plist .k-level{color:#8a5d00}[data-skin=kids] .plist .k-station{color:#6b4fd1}
+[data-skin=kids] .seg button{background:#e3eef8;color:var(--ink)}
+[data-skin=kids] .seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+[data-skin=kids] #toast{background:var(--ink);color:#fff;border-radius:999px}
+[data-skin=kids] footer{background:#5bc26a;color:#10351b;border-radius:28px;padding:16px}
+[data-skin=kids] footer a{color:#10351b}
+[data-skin=kids] #testbar{border-radius:999px}
+/* theme switch */
+#skins{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+#skins span{font-weight:600}
+#skins button{min-height:44px;padding:0 16px;font-size:15px}
+#skins button[aria-pressed=false]{background:transparent;color:inherit;border:2px solid currentColor}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
  <div id="testbar" hidden></div>
+ <svg id="sky" viewBox="0 0 390 120" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><circle cx="340" cy="44" r="30" fill="#ffd23f"/><g fill="#fff"><ellipse cx="160" cy="36" rx="34" ry="15"/><ellipse cx="186" cy="28" rx="24" ry="15"/><ellipse cx="262" cy="86" rx="26" ry="11"/></g></svg>
  <header>
   <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#ee7c0e"/><path d="M4 15h32M8 15v8M32 15v8M8 23a12 9 0 0 1 24 0" stroke="#14161a" stroke-width="3" fill="none"/><path d="M6 33h28" stroke="#14161a" stroke-width="3"/></svg>
   <div><h1>Train under the bridge</h1><div id="where">Finding you…</div></div>
@@ -137,10 +197,28 @@ footer a{color:var(--dim)}
  <section id="hero" hidden aria-live="polite">
   <div class="lbl" id="lbl">Next train under the bridge</div>
   <div id="count">--</div>
+  <div id="blocks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="dir"></div>
   <div id="sub"></div>
   <div id="track"><i id="bar"></i></div>
  </section>
+
+ <svg id="kidtrain" hidden viewBox="0 0 390 150" role="img" aria-label="A smiling red steam train">
+  <g class="engine">
+   <g fill="#fff"><circle class="puff" cx="118" cy="28" r="11"/><circle class="puff" cx="100" cy="16" r="8" style="animation-delay:.3s"/><circle class="puff" cx="84" cy="8" r="6" style="animation-delay:.6s"/></g>
+   <rect x="110" y="38" width="20" height="26" rx="4" fill="#1b2a4a"/>
+   <rect x="70" y="60" width="150" height="54" rx="16" fill="#ff5a5f"/>
+   <rect x="200" y="40" width="70" height="74" rx="12" fill="#2b5cab"/>
+   <rect x="214" y="52" width="42" height="30" rx="8" fill="#bfe9ff"/>
+   <circle cx="70" cy="87" r="28" fill="#ffd23f"/>
+   <circle cx="62" cy="80" r="3.5" fill="#1b2a4a"/><circle cx="78" cy="80" r="3.5" fill="#1b2a4a"/>
+   <path d="M60 94 q10 9 20 0" stroke="#1b2a4a" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+   <g fill="#1b2a4a"><circle cx="110" cy="118" r="16"/><circle cx="165" cy="118" r="16"/><circle cx="240" cy="118" r="16"/></g>
+   <g fill="#ffd23f"><circle cx="110" cy="118" r="6"/><circle cx="165" cy="118" r="6"/><circle cx="240" cy="118" r="6"/></g>
+  </g>
+  <rect x="0" y="134" width="390" height="16" rx="8" fill="#5bc26a"/>
+  <rect x="0" y="133" width="390" height="4" fill="#8a5a3c"/>
+ </svg>
 
  <ol id="list"></ol>
 
@@ -162,6 +240,7 @@ footer a{color:var(--dim)}
  </div>
 
  <footer>
+  <div id="skins" role="group" aria-label="Theme"><span>Theme</span><button data-skin="kids" aria-pressed="false">Choo-choo</button><button data-skin="classic" aria-pressed="false">Classic</button></div>
   Estimates from TfL live arrival predictions for London Overground, worked out for the place shown. Bridges and crossings come from <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Usually right to within about 30 seconds. Freight trains and Greater Anglia trains aren't in TfL's data.
   <span id="upd"></span>
   <div id="ver"></div>
@@ -169,6 +248,6 @@ footer a{color:var(--dim)}
 </main>
 <div id="toast" role="status" hidden></div>
 
-<script src="app.js?v=20261221183440"></script>
+<script src="app.js?v=20261221184302"></script>
 </body>
 </html>

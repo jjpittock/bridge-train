@@ -1,7 +1,7 @@
 // Train under the bridge: counts down to the next London Overground train
 // passing the point on the line nearest to you, using TfL's open API.
 {
-const BUILD = '2026-12-21T18:34:40Z';   // set automatically by stamp.sh on every commit
+const BUILD = '2026-12-21T18:43:02Z';   // set automatically by stamp.sh on every commit
 const API = 'https://api.tfl.gov.uk';
 const DEMO = { lat: 51.58300, lon: -0.01990 };     // Walthamstow Central
 const COLOURS = { weaver: '#a05a85', suffragette: '#5ba763', mildmay: '#4a90c8', lioness: '#f2b33d', liberty: '#7a8a96', windrush: '#e0393e' };
@@ -210,7 +210,9 @@ const KINDS = {
   line:    { tag: 'Nearest point on the line',   next: 'past',  look: 'Here it comes!' },
 };
 const kindOf = b => KINDS[b?.kind] || KINDS.over;
-const heroLabel = () => { const b = bridges[pick], k = kindOf(b); return `Next train ${k.next} ` + (b?.named ? b.name : 'this spot'); };
+const kids = () => document.documentElement.dataset.skin === 'kids';
+const placeName = () => { const b = bridges[pick], k = kindOf(b); return `${k.next[0].toUpperCase() + k.next.slice(1)} ${b?.named ? b.name : 'this spot'}`; };
+const heroLabel = () => { const b = bridges[pick], k = kindOf(b); return kids() ? 'The train is coming in…' : `Next train ${k.next} ` + (b?.named ? b.name : 'this spot'); };
 function render() {
   if (!spot) return;
   const now = Date.now();
@@ -218,6 +220,7 @@ function render() {
   const colour = COLOURS[spot.L.id] || '#ee7c0e';
   document.documentElement.style.setProperty('--line', colour);
   const hero = $('hero');
+  $('kidtrain').toggleAttribute('hidden', loading || !spot); // SVG has no .hidden property
   if (loading) { hero.hidden = true; return; }
   if (!upcoming.length) {
     hero.hidden = false; hero.classList.remove('now');
@@ -240,8 +243,12 @@ function render() {
   hero.classList.toggle('now', passing);
   $('lbl').textContent = passing ? kindOf(bridges[pick]).look : heroLabel();
   $('count').textContent = passing ? 'NOW' : fmt(secs);
-  $('dir').textContent = 'Towards ' + n.destName;
-  $('sub').textContent = n.from ? `Coming from the ${n.from} side` : '';
+  $('dir').textContent = (kids() ? 'Going to ' : 'Towards ') + n.destName;
+  $('sub').textContent = kids() ? placeName() : n.from ? `Coming from the ${n.from} side` : '';
+  // Children's theme: five blocks fill up over the last five minutes; the train chugs off as it passes.
+  const lit = passing ? 5 : Math.max(0, Math.min(5, Math.ceil((300 - secs) / 60)));
+  [...$('blocks').children].forEach((el, i) => el.classList.toggle('on', i < lit));
+  $('kidtrain').classList.toggle('go', passing);
   $('bar').style.width = Math.max(0, Math.min(100, 100 - secs / 3)) + '%';
   // Alerts: a chime about 30 s before, a horn as it passes. Cool-downs stop repeats when estimates shift.
   if (secs < 30 && secs > 8 && now - warnedAt > 60000) { warnedAt = now; chime(); navigator.vibrate?.([200, 100, 200]); }
@@ -752,6 +759,19 @@ if (TEST.length === 2 && TEST.every(n => isFinite(n) && n !== 0)) {
   locate();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) locate(); });
 }
+// ---------- theme switch (remembered on this phone) ----------
+function applySkin(name) {
+  document.documentElement.dataset.skin = name;
+  try { localStorage.setItem('skin', name); } catch {}
+  document.querySelectorAll('#skins button').forEach(b => b.setAttribute('aria-pressed', b.dataset.skin === name));
+  document.querySelector('h1').textContent = name === 'kids' ? 'Choo-choo!' : 'Train under the bridge';
+  document.querySelector('meta[name=theme-color]').content = name === 'kids' ? '#8fd8ff' : '#14161a';
+  $('blocks').querySelectorAll('i').forEach(i => i.classList.remove('on'));
+  pickerKey = ''; render(); renderBridge(); renderPicker();
+}
+$('skins').onclick = e => { const b = e.target.closest('button[data-skin]'); if (b) applySkin(b.dataset.skin); };
+applySkin(document.documentElement.dataset.skin === 'classic' ? 'classic' : 'kids');
+
 // Show which version is running.
 $('ver').textContent = 'Version ' + new Date(BUILD).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
